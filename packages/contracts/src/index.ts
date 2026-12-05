@@ -4,6 +4,13 @@ export * from "./composerContext.ts";
 export * from "./composerContextClipboard.ts";
 export * from "./background.ts";
 export * from "./acpRegistry.ts";
+export {
+  AGENT_REGISTRY_METHODS,
+  AgentRegistration,
+  AgentRegistryError,
+  AgentRegistryKind,
+  RegisteredAgent,
+} from "./agentRegistry.ts";
 export * from "./auth.ts";
 export * from "./environment.ts";
 export * from "./environmentHttp.ts";

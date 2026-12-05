@@ -21690,5 +21690,46 @@
   ],
   "888e374f90f72c5c": [
     ["count", "plural", { "other": ["MCP サーバーの確認を ", ["count"], " 回試みました"] }]
-  ]
+  ],
+  "29e1a739d83e440b": "Connect an environment to view its agent directory.",
+  "c74380873eac1fe1": "Other ACP agent",
+  "150eda84e1271999": "Enter a name and at most 12 skills, each 40 characters or fewer.",
+  "e2d8624d493cba5b": "Could not register the agent. Try again.",
+  "577258fc8db804eb": "Agent directory",
+  "26ebf66d1cef18d6": "Idle",
+  "e29d54239288a4ee": "Busy",
+  "f199390013125707": [
+    "Current ticket ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "3c8bbbd911b2d240": [
+    "Completed tickets ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "541ca08dd166f225": "Register agent",
+  "57a513ff8c699586": "Add a name, type, and skills to this environment.",
+  "f562904a0ff57422": "Agent type",
+  "4ebad3a0708124a9": "Skills",
+  "9b73ed5826e5c39f": "Separate skills with commas.",
+  "d0edc87183e2546f": "Registering…",
+  "f26da431a845dc5e": "Remove agent",
+  "a773a152d32568a2": [
+    "Remove ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " from the agent directory?"
+  ],
+  "0bd822dc919df173": "Could not remove the agent. Try again.",
+  "9b9401aa09a27290": "Manage the agents registered for collaboration on this environment.",
+  "4dad960d24d42aa8": "Could not load the agent directory.",
+  "d48b9ea6a410557c": "Loading agents…",
+  "12b5f4528a9e95d8": "No agents registered yet."
 }
