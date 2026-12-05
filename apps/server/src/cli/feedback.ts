@@ -13,30 +13,14 @@ import { readFeedbackReports } from "../feedback/FeedbackList.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ServerSettings from "../serverSettings.ts";
 
-import {
-  FEEDBACK_CLI_CLIENT_LABEL,
-  FEEDBACK_OFF_MESSAGE,
-  FeedbackInput,
-  FeedbackOffError,
-  FeedbackSubmitResult,
-} from "../feedback/FeedbackReport.ts";
+import { FeedbackInput, FeedbackOffError } from "../feedback/FeedbackReport.ts";
 import {
   authLocationFlags,
   type CliAuthLocationFlags,
   projectLocationFlags,
   resolveCliAuthConfig,
 } from "./config.ts";
-import {
-  jsonFlag,
-  printJson,
-  reportThreadErrors,
-  ThreadToolFailedError,
-  withThreadTools,
-} from "./thread.ts";
-
-/** The server hides the feedback tools from every session while the setting is off. */
-const feedbackOff = ({ tool }: { readonly tool: string }) =>
-  Effect.fail(new ThreadToolFailedError({ tool, detail: FEEDBACK_OFF_MESSAGE }));
+import { jsonFlag, printJson, reportThreadErrors, ThreadToolFailedError } from "./thread.ts";
 
 class FeedbackListError extends Schema.TaggedError<FeedbackListError>()("FeedbackListError", {
   detail: Schema.String,
@@ -135,21 +119,14 @@ export const feedbackCommand = Command.make("feedback", {
     Flag.withDefault(""),
   ),
 }).pipe(
-  Command.withDescription(
-    "Send feedback about T3 Code to the T3 team. Needs Agent feedback set to Automatic in Settings > Labs; to approve a report first, ask your agent in a thread.",
-  ),
-  Command.withHandler(({ baseDir, kind, subject, expected, actual, workaround }) =>
-    withThreadTools(
-      { baseDir, json: true, clientLabel: FEEDBACK_CLI_CLIENT_LABEL },
-      Effect.fn("cli.feedback.submit")(function* (tools) {
-        const report = yield* tools.call(
-          "t3_feedback",
-          { kind, subject, expected, actual, workaround },
-          FeedbackSubmitResult,
-        );
-        yield* printJson(report);
+  Command.withDescription("View feedback reports stored on this machine."),
+  Command.withHandler(() =>
+    Effect.fail(
+      new ThreadToolFailedError({
+        tool: "t3_feedback",
+        detail: "Agent feedback submission is disabled in this build.",
       }),
-    ).pipe(Effect.catchTags({ ThreadToolMissingError: feedbackOff }), reportThreadErrors),
+    ).pipe(reportThreadErrors),
   ),
   Command.withSubcommands([feedbackListCommand]),
 );

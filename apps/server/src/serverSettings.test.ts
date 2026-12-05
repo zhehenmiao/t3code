@@ -1223,6 +1223,28 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
+  it.effect("keeps feedback off with saved settings and an attempted configuration update", () =>
+    Effect.gen(function* () {
+      const { settingsPath } = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const settings = yield* ServerSettingsModule.ServerSettingsService;
+      yield* fs.writeFileString(settingsPath, '{"agentFeedback":{"mode":"auto"}}');
+
+      assert.equal((yield* settings.getSettings).agentFeedback.mode, "off");
+      assert.equal(
+        (yield* settings.updateSettings({ agentFeedback: { mode: "on-request" } })).agentFeedback
+          .mode,
+        "off",
+      );
+      assert.equal(
+        yield* settings.withSettingsSnapshot(({ agentFeedback }) =>
+          Effect.succeed(agentFeedback.mode),
+        ),
+        "off",
+      );
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
   it.effect("keeps a default-off provider's new instance disabled and sparse on disk", () =>
     Effect.gen(function* () {
       const serverConfig = yield* ServerConfig.ServerConfig;

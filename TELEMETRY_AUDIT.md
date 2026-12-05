@@ -59,8 +59,9 @@
 
 `<base>` 为显式 `--home-dir`/`--base-dir`、`T3CODE_HOME` 或应用默认目录。现有演示使用 `D:/downloads/T3-phase2/data`。生产目录未打开写入。路径定义见 [服务端配置](apps/server/src/config.ts#L145) 和 [桌面环境](apps/desktop/src/app/DesktopEnvironment.ts#L200)。
 
-## 进入切除阶段前的裁定
+## 裁定与实施
 
-- 总文档已定的硬切项为官方产品使用上报和向第三方送出的诊断遥测。共享同一上报入口的 Agent feedback 已列出，实施时要明确覆盖手动与自动两条发送路径。
-- 需要逐项定去留的有桌面自动更新、官方模型目录和价格表的在线更新、Connect 中继及其关联的活动发布/离线暂存，以及本机或自有服务器的 OTLP 导出。
-- 产品功能改动目前停在阶段 3 的验收实现。阶段 0.5 的切除提交需逐项落地并复测，后续再补角色约束与一级协作工作区。总文档已裁定官网与文档站可移除，源码当前仍包含两站和已有 CI/发布接线，本次审计未修改这些接入。
+- **硬切**官方产品事件、使用同一通道的反馈上传，以及桌面、Web、服务端和 CLI 的官方 Connect 客户端诊断。旧环境变量或旧配置无法重新开启。历史报告仍可用原有只读命令查看。见 [产品事件入口](apps/server/src/telemetry/AnalyticsService.ts)、[反馈设置](apps/server/src/serverSettings.ts#L910) 和 [Web 运行时](apps/web/src/lib/runtime.ts)。
+- **保留** T3 Connect、活动发布、离线 Webhook、桌面自动更新、在线模型目录和价格表，以及自有 OTLP 导出。使用官方 Connect 服务时，中继服务端自身的诊断仍由服务方控制。移动客户端沿用原实现。
+- 切除后的服务端运行验证显式设置 `T3CODE_TELEMETRY_ENABLED=true`，另给旧反馈配置设为 `auto`。默认组和自有 OTLP 组均未收到官方上报，环境返回的反馈能力为关闭。两组均继续拉取公开模型目录，配置自有 OTLP 的一组收到 trace。验证通过 Node HTTP 事件与回环接收器执行，Windows 当前会话没有系统级抓包权限。
+- 阶段 3 的 Codex ACP 演示仍作为后续角色约束和协作工作区的基线。官网与文档站的裁剪另行处理。
