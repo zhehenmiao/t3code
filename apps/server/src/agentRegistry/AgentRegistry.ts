@@ -14,6 +14,7 @@ export class AgentRegistry extends Context.Service<
     readonly remove: (id: string) => Effect.Effect<void, AgentRegistryError>;
     readonly reserve: (id: string, ticketId: string) => Effect.Effect<boolean, AgentRegistryError>;
     readonly release: (ticketId: string) => Effect.Effect<void, AgentRegistryError>;
+    readonly creditCompletion: (id: string) => Effect.Effect<void, AgentRegistryError>;
   }
 >()("t3/agentRegistry/AgentRegistry") {}
 
@@ -98,6 +99,15 @@ const make = Effect.gen(function* () {
       initialize.pipe(
         Effect.andThen(
           sql`UPDATE t3_a2a_agents SET active_ticket_id = NULL WHERE active_ticket_id = ${ticketId}`,
+        ),
+        Effect.asVoid,
+        Effect.catch(storageFailure),
+      ),
+    ),
+    creditCompletion: Effect.fn("AgentRegistry.creditCompletion")((id) =>
+      initialize.pipe(
+        Effect.andThen(
+          sql`UPDATE t3_a2a_agents SET completed_count = completed_count + 1 WHERE id = ${id}`,
         ),
         Effect.asVoid,
         Effect.catch(storageFailure),

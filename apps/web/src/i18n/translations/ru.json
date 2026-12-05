@@ -24292,5 +24292,30 @@
   "d4b3fe97dd0501a8": "Instructions",
   "bb9ce7df63b1fb73": "Enter one repository-relative path per line.",
   "6faecbe85ca5d4d8": "Add a Git project, a registered agent, and a ready ACP provider in this environment.",
-  "ccb4541a49003377": "Create ticket"
+  "ccb4541a49003377": "Create ticket",
+  "54e2d1a0e9754091": "The branch changed. Refresh the diff before approving again.",
+  "161a13c130f3def4": "Could not merge the delivery. Check the repository and refresh the diff.",
+  "789f0932b9869bb1": "Wait until the agent and assigned files are available before requesting changes.",
+  "f2959b5324dc5053": "Could not request changes. Refresh the ticket and try again.",
+  "e48d62809cbe30fe": "Branch diff",
+  "627337205fe87e57": "No content changes.",
+  "fc5aa29844ab266a": "Merge stopped because of conflicts.",
+  "c89135eca48173c7": "Resolve the conflicting changes before accepting this delivery.",
+  "4ae4eb835aba7fff": "Review delivery",
+  "de76df518ad49ace": "Loading branch diff…",
+  "220ce47bd9fcd89e": "Could not load the branch diff.",
+  "44aa4414aad8d78d": [
+    "Changes relative to ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "97107cad02a2eaeb": "Refresh diff",
+  "2a662f7fef1f6e2e": "The diff exceeds the preview size limit. Review a smaller delivery.",
+  "9cf0344c2490004b": "Reason for rejection",
+  "438183bd7a40220c": "Request changes",
+  "c847c6016d95d4f1": "Reject delivery",
+  "955111a36b227da4": "Approve and merge",
+  "89852cf4644f31a8": "Merge commit"
 }

@@ -1,4 +1,4 @@
-import { A2aTicket, A2aTicketError } from "@t3tools/contracts";
+import { A2aTicket, A2aTicketError, type A2aTicketReject } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -18,8 +18,10 @@ export class TicketStore extends Context.Service<
   {
     readonly list: () => TicketEffect<ReadonlyArray<A2aTicket>>;
     readonly active: () => TicketEffect<ReadonlyArray<TicketRow>>;
+    readonly get: (id: string) => TicketEffect<A2aTicket | undefined>;
     readonly create: (row: TicketRow) => TicketEffect<void>;
     readonly submit: (id: string, at: string) => TicketEffect<void>;
+    readonly rework: (input: A2aTicketReject, at: string) => TicketEffect<void>;
     readonly update: (before: A2aTicket, after: A2aTicket) => TicketEffect<void>;
   }
 >()("t3/a2aTickets/TicketStore") {}
@@ -75,6 +77,22 @@ const make = Effect.gen(function* () {
     execute: (key) => sql`${columns} WHERE repository_key = ${key} AND ${activeStates}`,
   });
 
+  const reserve = Effect.fn("TicketStore.reserve")(function* ({
+    ticket,
+    repositoryKey,
+  }: TicketRow) {
+    const active = yield* activeInRepository(repositoryKey);
+    const claimed = new Set(
+      active.flatMap(({ ticket }) => ticket.files.map((file) => file.toLowerCase())),
+    );
+    if (ticket.files.some((file) => claimed.has(file.toLowerCase()))) {
+      return yield* new A2aTicketError({ reason: "occupied" });
+    }
+    if (!(yield* registry.reserve(ticket.assigneeId, ticket.id))) {
+      return yield* new A2aTicketError({ reason: "busy" });
+    }
+  });
+
   return TicketStore.of({
     list: Effect.fn("TicketStore.list")(() =>
       initialize.pipe(
@@ -85,6 +103,13 @@ const make = Effect.gen(function* () {
     ),
     active: Effect.fn("TicketStore.active")(() =>
       initialize.pipe(Effect.andThen(activeRows()), Effect.catch(storageFailure)),
+    ),
+    get: Effect.fn("TicketStore.get")((id) =>
+      initialize.pipe(
+        Effect.andThen(rowsById(id)),
+        Effect.map((rows) => rows[0]?.ticket),
+        Effect.catch(storageFailure),
+      ),
     ),
     create: Effect.fn("TicketStore.create")(({ ticket, repositoryKey }) =>
       initialize.pipe(
@@ -108,19 +133,61 @@ const make = Effect.gen(function* () {
               const [entry] = yield* rowsById(id);
               if (entry === undefined) return yield* new A2aTicketError({ reason: "state" });
               if (entry.ticket.status !== "draft") return;
-              const { ticket, repositoryKey } = entry;
-              const active = yield* activeInRepository(repositoryKey);
-              const claimedFiles = new Set(
-                active.flatMap(({ ticket }) => ticket.files.map((file) => file.toLowerCase())),
-              );
-              if (ticket.files.some((file) => claimedFiles.has(file.toLowerCase()))) {
-                return yield* new A2aTicketError({ reason: "occupied" });
-              }
-              if (!(yield* registry.reserve(ticket.assigneeId, id))) {
-                return yield* new A2aTicketError({ reason: "busy" });
-              }
+              const { ticket } = entry;
+              yield* reserve(entry);
               const data = yield* encodeTicket(changeTicketStatus(ticket, "submitted", at));
               yield* sql`UPDATE t3_a2a_tickets SET status = 'submitted', data = ${data} WHERE id = ${id}`;
+            }),
+          ),
+        ),
+        Effect.catchTags({
+          SqlError: storageFailure,
+          SchemaError: storageFailure,
+          AgentRegistryError: storageFailure,
+        }),
+      ),
+    ),
+    rework: Effect.fn("TicketStore.rework")((input, at) =>
+      initialize.pipe(
+        Effect.andThen(
+          sql.withTransaction(
+            Effect.gen(function* () {
+              const [entry] = yield* rowsById(input.id);
+              if (entry === undefined) return yield* new A2aTicketError({ reason: "state" });
+              const { ticket } = entry;
+              if (
+                ticket.status === "working" &&
+                ticket.acceptance?.kind === "rejected" &&
+                ticket.acceptance.previousCommit === input.deliveryCommit &&
+                ticket.acceptance.reason === input.reason
+              )
+                return;
+              if (
+                ticket.status !== "review" ||
+                ticket.threadId === null ||
+                ticket.delivery === null
+              ) {
+                return yield* new A2aTicketError({ reason: "state" });
+              }
+              if (ticket.delivery.commit !== input.deliveryCommit)
+                return yield* new A2aTicketError({ reason: "stale-review" });
+              yield* reserve(entry);
+              const data = yield* encodeTicket(
+                changeTicketStatus(
+                  {
+                    ...ticket,
+                    delivery: null,
+                    acceptance: {
+                      kind: "rejected",
+                      reason: input.reason,
+                      previousCommit: input.deliveryCommit,
+                    },
+                  },
+                  "working",
+                  at,
+                ),
+              );
+              yield* sql`UPDATE t3_a2a_tickets SET status = 'working', data = ${data} WHERE id = ${input.id}`;
             }),
           ),
         ),
@@ -148,6 +215,9 @@ const make = Effect.gen(function* () {
                 after.status === "cancelled")
             )
               yield* registry.release(after.id);
+            if (updated.length > 0 && before.status === "review" && after.status === "completed") {
+              yield* registry.creditCompletion(after.assigneeId);
+            }
           }),
         )
         .pipe(Effect.catch(storageFailure)),

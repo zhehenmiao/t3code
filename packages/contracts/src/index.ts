@@ -6,10 +6,14 @@ export * from "./background.ts";
 export * from "./acpRegistry.ts";
 export {
   A2A_TICKET_METHODS,
+  A2aTicketApprove,
   A2aTicket,
   A2aTicketCreate,
   A2aTicketError,
   A2aTicketFailure,
+  A2aTicketPreview,
+  A2aTicketReject,
+  A2aTicketReview,
   A2aTicketStatus,
 } from "./a2aTickets.ts";
 export {

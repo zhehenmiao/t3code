@@ -1,10 +1,15 @@
 import {
   A2aTicketError,
   CommandId,
+  MessageId,
   ThreadId,
   type A2aTicket,
+  type A2aTicketApprove,
   type A2aTicketCreate,
   type A2aTicketFailure,
+  type A2aTicketPreview,
+  type A2aTicketReject,
+  type A2aTicketReview,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -12,6 +17,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
+import * as Semaphore from "effect/Semaphore";
 import * as AgentRegistry from "../agentRegistry/AgentRegistry.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as EffectOutbox from "../orchestration-v2/EffectOutbox.ts";
@@ -23,6 +29,7 @@ import * as Providers from "../provider/ProviderRegistry.ts";
 import * as Startup from "../serverRuntimeStartup.ts";
 import * as Git from "../vcs/GitVcsDriver.ts";
 import * as Store from "./TicketStore.ts";
+import * as ReviewGit from "./TicketReviewGit.ts";
 
 export class TicketBoard extends Context.Service<
   TicketBoard,
@@ -33,6 +40,9 @@ export class TicketBoard extends Context.Service<
       requestedBy: string,
     ) => Effect.Effect<void, A2aTicketError>;
     readonly dispatch: (id: string) => Effect.Effect<void, A2aTicketError>;
+    readonly preview: (id: string) => Effect.Effect<A2aTicketPreview, A2aTicketError>;
+    readonly approve: (input: A2aTicketApprove) => Effect.Effect<A2aTicketReview, A2aTicketError>;
+    readonly reject: (input: A2aTicketReject) => Effect.Effect<void, A2aTicketError>;
   }
 >()("t3/a2aTickets/TicketBoard") {}
 
@@ -73,6 +83,15 @@ const make = Effect.gen(function* () {
   const threads = yield* Threads.ThreadManagementService;
   const startup = yield* Startup.ServerRuntimeStartup;
   const outbox = yield* EffectOutbox.EffectOutboxV2;
+  const gitReview = yield* ReviewGit.make;
+  const reviewLock = yield* Semaphore.make(1);
+
+  const reviewable = Effect.fn("TicketBoard.reviewable")(function* (id: string) {
+    const ticket = yield* store.get(id);
+    if (ticket?.status !== "review" || ticket.delivery === null)
+      return yield* new A2aTicketError({ reason: "state" });
+    return { ...ticket, delivery: ticket.delivery };
+  });
 
   const gitRead = Effect.fn("TicketBoard.gitRead")((cwd: string, args: ReadonlyArray<string>) =>
     git.execute({
@@ -111,12 +130,14 @@ const make = Effect.gen(function* () {
       return yield* fail(ticket, "worktree");
     }
     const head = (yield* gitRead(worktree, ["rev-parse", "--verify", "HEAD"])).stdout.trim();
-    if (head === ticket.baseCommit) return yield* fail(ticket, "no-delivery");
+    const previous =
+      ticket.acceptance?.kind === "rejected" ? ticket.acceptance.previousCommit : ticket.baseCommit;
+    if (head === previous) return yield* fail(ticket, "no-delivery");
     const ancestry = yield* git.execute({
       cwd: worktree,
       operation: "a2a-delivery-ancestry",
       allowNonZeroExit: true,
-      args: ["merge-base", "--is-ancestor", ticket.baseCommit, head],
+      args: ["merge-base", "--is-ancestor", previous, head],
       timeoutMs: 10_000,
     });
     if (ancestry.exitCode !== 0) return yield* fail(ticket, "no-delivery");
@@ -158,7 +179,37 @@ const make = Effect.gen(function* () {
       ["runs", "runtimeRequests"],
       { turnItemTypes: [] },
     );
-    const initialRun = runs.find((entry) => entry.ordinal === 1);
+    const rejection = ticket.acceptance?.kind === "rejected" ? ticket.acceptance : undefined;
+    const reviewMessageId =
+      rejection === undefined
+        ? undefined
+        : MessageId.make(`a2a:rework:${ticket.id}:${rejection.previousCommit}`);
+    const initialRun = runs.find((entry) =>
+      reviewMessageId === undefined ? entry.ordinal === 1 : entry.userMessageId === reviewMessageId,
+    );
+    if (initialRun === undefined && rejection !== undefined && reviewMessageId !== undefined) {
+      yield* threads
+        .sendToThread({
+          projectId: ticket.projectId,
+          threadId,
+          messageId: reviewMessageId,
+          commandId: CommandId.make(reviewMessageId),
+          mode: "queue",
+          attachments: [],
+          createdBy: "user",
+          creationSource: "server",
+          modelSelection: ticket.modelSelection,
+          text: `${ticketPrompt(ticket)}\n\nReview requested changes to ${rejection.previousCommit}:\n${rejection.reason}\n\nContinue in the same worktree and push a new commit.`,
+        })
+        .pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Could not send A2A review feedback", cause).pipe(
+              Effect.andThen(fail(ticket, "launch")),
+            ),
+          ),
+        );
+      return;
+    }
     if (initialRun === undefined) return;
     const run = latestRestartContinuation(runs, initialRun);
     const worktree = thread.worktreePath ?? null;
@@ -272,6 +323,36 @@ const make = Effect.gen(function* () {
 
   return TicketBoard.of({
     list: store.list,
+    preview: Effect.fn("TicketBoard.preview")(function* (id) {
+      return yield* gitReview.preview(yield* reviewable(id));
+    }),
+    approve: Effect.fn("TicketBoard.approve")((input) =>
+      reviewLock.withPermit(
+        Effect.gen(function* () {
+          const existing = yield* store.get(input.id);
+          if (
+            existing?.status === "completed" &&
+            existing.delivery?.commit === input.deliveryCommit &&
+            existing.acceptance?.kind === "approved"
+          ) {
+            return existing.acceptance;
+          }
+          const ticket = yield* reviewable(input.id);
+          const result = yield* gitReview.approve(ticket, input);
+          yield* updateStatus(ticket, result.kind === "approved" ? "completed" : "review", {
+            acceptance: result,
+          });
+          return result;
+        }),
+      ),
+    ),
+    reject: Effect.fn("TicketBoard.reject")((input) =>
+      reviewLock.withPermit(
+        Effect.gen(function* () {
+          yield* store.rework(input, yield* now);
+        }),
+      ),
+    ),
     dispatch: Effect.fn("TicketBoard.dispatch")(function* (id) {
       yield* store.submit(id, yield* now);
     }),

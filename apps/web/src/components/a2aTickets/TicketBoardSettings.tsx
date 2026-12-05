@@ -19,6 +19,7 @@ import { SettingsGroup } from "../settings/SettingsGroup";
 import { SettingsPageContainer, SettingsSection } from "../settings/settingsLayout";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { AcceptanceConflict, TicketAcceptance } from "./TicketAcceptance";
 import { TicketEditor } from "./TicketEditor";
 import { createTicket, dispatchTicket, ticketQuery } from "./ticketState";
 
@@ -71,6 +72,7 @@ function TicketDetail({
   const dispatch = useAtomCommand(dispatchTicket);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [reviewOpen, setReviewOpen] = useState(false);
   const failure =
     ticket.failure === null
       ? null
@@ -146,7 +148,31 @@ function TicketDetail({
           {error ?? failure}
         </p>
       ) : null}
+      {ticket.acceptance?.kind === "conflict" ? (
+        <AcceptanceConflict conflict={ticket.acceptance} />
+      ) : null}
+      {ticket.acceptance?.kind === "rejected" ? (
+        <div className="space-y-1 border-t border-border/50 pt-3">
+          <p className="text-xs font-medium text-muted-foreground">
+            <T>Reason for rejection</T>
+          </p>
+          <p className="wrap-anywhere whitespace-pre-wrap text-sm">{ticket.acceptance.reason}</p>
+        </div>
+      ) : null}
+      {ticket.acceptance?.kind === "approved" ? (
+        <div className="space-y-1 border-t border-border/50 pt-3">
+          <p className="text-xs font-medium text-muted-foreground">
+            <T>Merge commit</T>
+          </p>
+          <code className="wrap-anywhere text-xs">{ticket.acceptance.commit}</code>
+        </div>
+      ) : null}
       <div className="flex flex-wrap gap-2">
+        {ticket.status === "review" ? (
+          <Button size="sm" onClick={() => setReviewOpen(true)}>
+            <T>Review delivery</T>
+          </Button>
+        ) : null}
         {canDispatch && ticket.status === "draft" ? (
           <Button size="sm" onClick={() => void submit()} disabled={busy}>
             <T>Dispatch ticket</T>
@@ -167,6 +193,13 @@ function TicketDetail({
           </Button>
         ) : null}
       </div>
+      {reviewOpen && ticket.status === "review" ? (
+        <TicketAcceptance
+          ticket={ticket}
+          environmentId={environmentId}
+          close={() => setReviewOpen(false)}
+        />
+      ) : null}
     </article>
   );
 }

@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { ProjectId, ProviderInstanceId, type A2aTicket } from "@t3tools/contracts";
+import { ProjectId, ProviderInstanceId, ThreadId, type A2aTicket } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -78,5 +78,69 @@ it.effect("reserves the agent and files atomically and releases both after deliv
       (yield* store.active()).map(({ ticket }) => ticket.id).sort(),
       [overlapping.id, sameAgent.id].sort(),
     );
+  }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect("resumes a rejected delivery and credits its acceptance once", () =>
+  Effect.gen(function* () {
+    const registry = yield* AgentRegistry.AgentRegistry;
+    const store = yield* Store.TicketStore;
+    yield* registry.register({ id: codex, name: "Codex", kind: "codex", skills: [] });
+    const ticket = draft(4, codex, "README.md");
+    yield* store.create({ repositoryKey: "demo", ticket });
+    yield* store.submit(ticket.id, at);
+    const [active] = yield* store.active();
+    assert.isDefined(active);
+    const firstCommit = "a".repeat(40);
+    const threadId = ThreadId.make("ticket-thread");
+    const review = Store.changeTicketStatus(
+      {
+        ...active!.ticket,
+        threadId,
+        worktree: "/demo-worktree",
+        delivery: { commit: firstCommit, branch: ticket.branch, files: ticket.files },
+      },
+      "review",
+      at,
+    );
+    yield* store.update(active!.ticket, review);
+    const feedback = { id: ticket.id, deliveryCommit: firstCommit, reason: "Check inventory." };
+    yield* store.rework(feedback, at);
+    yield* store.rework(feedback, at);
+    const [working] = yield* store.active();
+    assert.isDefined(working);
+    assert.strictEqual(working!.ticket.threadId, threadId);
+    assert.strictEqual(working!.ticket.worktree, review.worktree);
+    assert.strictEqual(working!.ticket.delivery, null);
+    assert.deepStrictEqual(working!.ticket.acceptance, {
+      kind: "rejected",
+      reason: feedback.reason,
+      previousCommit: firstCommit,
+    });
+    assert.strictEqual((yield* registry.list())[0]?.activeTicketId, ticket.id);
+    const revised = Store.changeTicketStatus(
+      {
+        ...working!.ticket,
+        delivery: { commit: "b".repeat(40), branch: ticket.branch, files: ticket.files },
+      },
+      "review",
+      at,
+    );
+    yield* store.update(working!.ticket, revised);
+    const completed = Store.changeTicketStatus(
+      {
+        ...revised,
+        acceptance: { kind: "approved", targetBranch: "main", commit: "c".repeat(40) },
+      },
+      "completed",
+      at,
+    );
+    yield* Effect.all([store.update(revised, completed), store.update(revised, completed)], {
+      concurrency: "unbounded",
+    });
+    assert.strictEqual((yield* store.get(ticket.id))?.status, "completed");
+    const [agent] = yield* registry.list();
+    assert.strictEqual(agent?.activeTicketId, null);
+    assert.strictEqual(agent?.completedCount, 1);
   }).pipe(Effect.provide(testLayer)),
 );

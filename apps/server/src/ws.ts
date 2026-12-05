@@ -2103,6 +2103,12 @@ export const layerWsRpc = (
 
       const handlers = ServerWsRpcGroup.of({
         [A2A_TICKET_METHODS.list]: () => ticketBoard?.list() ?? ticketBoardUnavailable,
+        [A2A_TICKET_METHODS.preview]: ({ id }) =>
+          ticketBoard?.preview(id) ?? ticketBoardUnavailable,
+        [A2A_TICKET_METHODS.approve]: (input) =>
+          ticketBoard?.approve(input) ?? ticketBoardUnavailable,
+        [A2A_TICKET_METHODS.reject]: (input) =>
+          ticketBoard?.reject(input) ?? ticketBoardUnavailable,
         [A2A_TICKET_METHODS.create]: (input) =>
           ticketBoard?.create(input, currentSession.subject) ?? ticketBoardUnavailable,
         [A2A_TICKET_METHODS.dispatch]: ({ id }) =>

@@ -23,6 +23,8 @@ import { A2A_TICKET_METHODS } from "./a2aTickets.ts";
 export const CLIENT_GUARDED_RPC_SCOPES = {
   [A2A_TICKET_METHODS.create]: AuthOrchestrationOperateScope,
   [A2A_TICKET_METHODS.dispatch]: AuthOrchestrationOperateScope,
+  [A2A_TICKET_METHODS.approve]: AuthSourceControlWriteScope,
+  [A2A_TICKET_METHODS.reject]: AuthOrchestrationOperateScope,
   [AGENT_REGISTRY_METHODS.register]: AuthSettingsWriteScope,
   [AGENT_REGISTRY_METHODS.remove]: AuthSettingsWriteScope,
   [WS_METHODS.providerAuthRemoveMethod]: AuthProvidersManageScope,

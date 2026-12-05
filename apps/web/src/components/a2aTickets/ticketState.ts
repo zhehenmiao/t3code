@@ -29,3 +29,29 @@ export const dispatchTicket = createEnvironmentRpcCommand(connectionAtomRuntime,
       registry.refresh(registeredAgents({ environmentId, input: {} }));
     }),
 });
+
+export const ticketPreview = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: "a2a-tickets:preview",
+  tag: A2A_TICKET_METHODS.preview,
+  staleTimeMs: 0,
+});
+
+export const approveTicket = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "a2a-tickets:approve",
+  tag: A2A_TICKET_METHODS.approve,
+  onSuccess: ({ environmentId }, registry) =>
+    Effect.sync(() => {
+      registry.refresh(ticketQuery({ environmentId, input: {} }));
+      registry.refresh(registeredAgents({ environmentId, input: {} }));
+    }),
+});
+
+export const rejectTicket = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "a2a-tickets:reject",
+  tag: A2A_TICKET_METHODS.reject,
+  onSuccess: ({ environmentId }, registry) =>
+    Effect.sync(() => {
+      registry.refresh(ticketQuery({ environmentId, input: {} }));
+      registry.refresh(registeredAgents({ environmentId, input: {} }));
+    }),
+});

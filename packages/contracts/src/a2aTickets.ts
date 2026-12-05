@@ -9,6 +9,9 @@ export const A2A_TICKET_METHODS = {
   list: "a2aTickets.list",
   create: "a2aTickets.create",
   dispatch: "a2aTickets.dispatch",
+  preview: "a2aTickets.preview",
+  approve: "a2aTickets.approve",
+  reject: "a2aTickets.reject",
 } as const;
 
 export const A2aTicketStatus = Schema.Literals([
@@ -35,6 +38,40 @@ export type A2aTicketFailure = typeof A2aTicketFailure.Type;
 const A2aTicketId = Schema.String.check(Schema.isPattern(/^T3-[0-9a-f-]{36}$/));
 const TicketPath = TrimmedNonEmptyString.check(Schema.isMaxLength(240));
 const Commit = Schema.String.check(Schema.isPattern(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/));
+const ReviewReason = TrimmedNonEmptyString.check(Schema.isMaxLength(2000));
+
+export const A2aTicketReview = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("conflict"),
+    targetBranch: Schema.String,
+    files: Schema.Array(Schema.String),
+  }),
+  Schema.Struct({ kind: Schema.Literal("approved"), targetBranch: Schema.String, commit: Commit }),
+  Schema.Struct({ kind: Schema.Literal("rejected"), previousCommit: Commit, reason: ReviewReason }),
+]);
+export type A2aTicketReview = typeof A2aTicketReview.Type;
+
+export const A2aTicketPreview = Schema.Struct({
+  targetBranch: Schema.String,
+  targetCommit: Commit,
+  deliveryCommit: Commit,
+  patch: Schema.String,
+  truncated: Schema.Boolean,
+});
+export type A2aTicketPreview = typeof A2aTicketPreview.Type;
+
+export const A2aTicketApprove = Schema.Struct({
+  id: A2aTicketId,
+  targetCommit: Commit,
+  deliveryCommit: Commit,
+});
+export type A2aTicketApprove = typeof A2aTicketApprove.Type;
+export const A2aTicketReject = Schema.Struct({
+  id: A2aTicketId,
+  deliveryCommit: Commit,
+  reason: ReviewReason,
+});
+export type A2aTicketReject = typeof A2aTicketReject.Type;
 
 export const A2aTicketCreate = Schema.Struct({
   id: A2aTicketId,
@@ -66,6 +103,7 @@ export const A2aTicket = Schema.Struct({
     Schema.Struct({ commit: Commit, branch: Schema.String, files: Schema.Array(Schema.String) }),
   ),
   failure: Schema.NullOr(A2aTicketFailure),
+  acceptance: Schema.optionalKey(A2aTicketReview),
   history: Schema.Array(Schema.Struct({ status: A2aTicketStatus, at: Schema.String })),
 });
 export type A2aTicket = typeof A2aTicket.Type;
@@ -81,6 +119,8 @@ export class A2aTicketError extends Schema.TaggedError<A2aTicketError>()("A2aTic
     "busy",
     "occupied",
     "state",
+    "git",
+    "stale-review",
   ]),
 }) {}
 
@@ -94,4 +134,15 @@ export const a2aTicketRpcs = [
   }),
   Rpc.make(A2A_TICKET_METHODS.create, { payload: A2aTicketCreate, error }),
   Rpc.make(A2A_TICKET_METHODS.dispatch, { payload: Schema.Struct({ id: A2aTicketId }), error }),
+  Rpc.make(A2A_TICKET_METHODS.preview, {
+    payload: Schema.Struct({ id: A2aTicketId }),
+    success: A2aTicketPreview,
+    error,
+  }),
+  Rpc.make(A2A_TICKET_METHODS.approve, {
+    payload: A2aTicketApprove,
+    success: A2aTicketReview,
+    error,
+  }),
+  Rpc.make(A2A_TICKET_METHODS.reject, { payload: A2aTicketReject, error }),
 ] as const;
