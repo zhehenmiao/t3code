@@ -1,4 +1,5 @@
 import {
+  A2A_TICKET_METHODS,
   AGENT_REGISTRY_METHODS,
   CLIENT_GUARDED_RPC_SCOPES,
   type DeviceListInput,
@@ -45,6 +46,7 @@ type WsRpcMethod = RpcGroup.Rpcs<typeof WsRpcGroup>["_tag"];
 
 export const RPC_REQUIRED_SCOPES = {
   ...CLIENT_GUARDED_RPC_SCOPES,
+  [A2A_TICKET_METHODS.list]: AuthOrchestrationReadScope,
   [AGENT_REGISTRY_METHODS.list]: AuthOrchestrationReadScope,
   [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: AuthOrchestrationOperateScope,
   [ORCHESTRATION_V2_WS_METHODS.getWorkflowScript]: AuthOrchestrationReadScope,

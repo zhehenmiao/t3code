@@ -17,9 +17,12 @@ import { PeerLinkLinkPairingInput } from "./peerLink.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { WS_METHODS } from "./rpc.ts";
 import { AGENT_REGISTRY_METHODS } from "./agentRegistry.ts";
+import { A2A_TICKET_METHODS } from "./a2aTickets.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
+  [A2A_TICKET_METHODS.create]: AuthOrchestrationOperateScope,
+  [A2A_TICKET_METHODS.dispatch]: AuthOrchestrationOperateScope,
   [AGENT_REGISTRY_METHODS.register]: AuthSettingsWriteScope,
   [AGENT_REGISTRY_METHODS.remove]: AuthSettingsWriteScope,
   [WS_METHODS.providerAuthRemoveMethod]: AuthProvidersManageScope,

@@ -5,6 +5,14 @@ export * from "./composerContextClipboard.ts";
 export * from "./background.ts";
 export * from "./acpRegistry.ts";
 export {
+  A2A_TICKET_METHODS,
+  A2aTicket,
+  A2aTicketCreate,
+  A2aTicketError,
+  A2aTicketFailure,
+  A2aTicketStatus,
+} from "./a2aTickets.ts";
+export {
   AGENT_REGISTRY_METHODS,
   AgentRegistration,
   AgentRegistryError,

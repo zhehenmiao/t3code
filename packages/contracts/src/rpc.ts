@@ -7,6 +7,7 @@ import {
 } from "./orchestrationV2.ts";
 import { OrchestrationDispatchCommandError } from "./orchestrationDispatch.ts";
 import { agentRegistryRpcs } from "./agentRegistry.ts";
+import { a2aTicketRpcs } from "./a2aTickets.ts";
 import {
   AgentMcpServers,
   AgentToolsList,
@@ -2660,6 +2661,7 @@ export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthori
 
 export const WsRpcGroup = RpcGroup.make(
   ...agentRegistryRpcs,
+  ...a2aTicketRpcs,
   WsIssuesListRpc,
   WsIssuesDetailRpc,
   WsIssuesCommentsRpc,

@@ -29,3 +29,35 @@
 | `apps/web/src/i18n/translations/zh.json`                  | 21159–21202                                                  | 增加名片册界面的中文文案。                                   |
 
 插件实现分别位于 `packages/contracts/src/agentRegistry.ts`、`apps/server/src/agentRegistry/`、`apps/web/src/components/agentRegistry/` 和 `apps/web/src/routes/_chat.settings.agent-directory.tsx`。
+
+## 阶段 2 · 工单系统
+
+以下行号对应阶段 2 交付提交。本阶段的工单实现位于 `packages/contracts/src/a2aTickets.ts`、`apps/server/src/a2aTickets/`、`apps/web/src/components/a2aTickets/` 和 `apps/web/src/routes/_chat.settings.task-board.tsx`。
+
+| 文件                                                      | 行号                                                           | 改动目的                                                |
+| --------------------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------- |
+| `packages/contracts/src/index.ts`                         | 7–14                                                           | 公开工单类型和 RPC 方法名。                             |
+| `packages/contracts/src/rpc.ts`                           | 10、2664                                                       | 将工单 RPC 加入现有 WebSocket RPC 组。                  |
+| `packages/contracts/src/clientRpcPermissions.ts`          | 20、24–25                                                      | 建单和派发沿用编排操作权限。                            |
+| `apps/server/src/auth/RpcAuthorization.ts`                | 2、49                                                          | 工单列表沿用编排读权限。                                |
+| `apps/server/src/observability/RpcInstrumentation.ts`     | 2、21–23                                                       | 将工单 RPC 纳入现有请求计数和追踪。                     |
+| `apps/server/src/ws.ts`                                   | 2–3、149、1550–1551、2105–2109、4031、4125、4210–4215          | 注册环境级工单服务与 RPC 处理器，由服务器后台推进状态。 |
+| `apps/web/src/routes/_chat.settings.tsx`                  | 191                                                            | 复用设置页的单环境选择。                                |
+| `apps/web/src/components/settings/settingsSearch.ts`      | 32、116、167、1638                                             | 注册看板的路由、标题、导航和环境范围。                  |
+| `apps/web/src/components/settings/SettingsSidebarNav.tsx` | 15、112                                                        | 为工单看板导航项提供图标。                              |
+| `apps/web/src/routeTree.gen.ts`                           | 32、162–166、359、409、461、513、563、614、777–783、1009、1042 | TanStack Router 生成的工单看板路由登记。                |
+| `apps/web/src/i18n/translations/de.json`                  | 22846–22890                                                    | 增加工单看板本地化键。                                  |
+| `apps/web/src/i18n/translations/en.json`                  | 22486–22530                                                    | 增加工单看板英文源文案。                                |
+| `apps/web/src/i18n/translations/es.json`                  | 22778–22822                                                    | 增加工单看板本地化键。                                  |
+| `apps/web/src/i18n/translations/fr.json`                  | 22889–22933                                                    | 增加工单看板本地化键。                                  |
+| `apps/web/src/i18n/translations/ja.json`                  | 21734–21778                                                    | 增加工单看板本地化键。                                  |
+| `apps/web/src/i18n/translations/ko.json`                  | 21577–21621                                                    | 增加工单看板本地化键。                                  |
+| `apps/web/src/i18n/translations/pl.json`                  | 24413–24457                                                    | 增加工单看板本地化键。                                  |
+| `apps/web/src/i18n/translations/pt-BR.json`               | 22794–22838                                                    | 增加工单看板本地化键。                                  |
+| `apps/web/src/i18n/translations/ru.json`                  | 24251–24295                                                    | 增加工单看板本地化键。                                  |
+| `apps/web/src/i18n/translations/sv.json`                  | 22631–22675                                                    | 增加工单看板本地化键。                                  |
+| `apps/web/src/i18n/translations/zh.json`                  | 21202–21246                                                    | 增加工单看板中文文案。                                  |
+
+阶段 1 的插件文件 `apps/server/src/agentRegistry/AgentRegistry.ts` 第 15–16、87–105 行增加占用与释放接口，用于在同一个 SQLite 事务中协调名片状态和工单派发。
+
+工单和状态历史保存在环境数据库的 `t3_a2a_tickets`。派发先持久化工单和占用，再由后台启动 T3 的 ACP 会话。后台读取该会话的执行状态和重启续跑记录。收到用户输入请求时，派单方可在原 ACP 会话补充材料。任务结束后，后台用 Git 核对工作树、文件范围和远端分支的提交。核对成功后将交付回填为待验收。看板通过环境 RPC 定期刷新。

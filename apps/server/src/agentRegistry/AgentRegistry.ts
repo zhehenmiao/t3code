@@ -12,6 +12,8 @@ export class AgentRegistry extends Context.Service<
     readonly list: () => Effect.Effect<ReadonlyArray<RegisteredAgent>, AgentRegistryError>;
     readonly register: (input: AgentRegistration) => Effect.Effect<void, AgentRegistryError>;
     readonly remove: (id: string) => Effect.Effect<void, AgentRegistryError>;
+    readonly reserve: (id: string, ticketId: string) => Effect.Effect<boolean, AgentRegistryError>;
+    readonly release: (ticketId: string) => Effect.Effect<void, AgentRegistryError>;
   }
 >()("t3/agentRegistry/AgentRegistry") {}
 
@@ -80,6 +82,25 @@ const make = Effect.gen(function* () {
           ),
         ),
         Effect.catchTags({ SqlError: storageFailure }),
+      ),
+    ),
+    reserve: Effect.fn("AgentRegistry.reserve")((id, ticketId) =>
+      initialize.pipe(
+        Effect.andThen(sql`
+          UPDATE t3_a2a_agents SET active_ticket_id = ${ticketId}
+          WHERE id = ${id} AND active_ticket_id IS NULL RETURNING id
+        `),
+        Effect.map((rows) => rows.length === 1),
+        Effect.catch(storageFailure),
+      ),
+    ),
+    release: Effect.fn("AgentRegistry.release")((ticketId) =>
+      initialize.pipe(
+        Effect.andThen(
+          sql`UPDATE t3_a2a_agents SET active_ticket_id = NULL WHERE active_ticket_id = ${ticketId}`,
+        ),
+        Effect.asVoid,
+        Effect.catch(storageFailure),
       ),
     ),
   });

@@ -1,4 +1,6 @@
 import {
+  A2A_TICKET_METHODS,
+  A2aTicketError,
   AGENT_REGISTRY_METHODS,
   AgentToolsListError,
   GitCommandError,
@@ -144,6 +146,7 @@ import * as ThreadMessageIntake from "./orchestration-v2/ThreadMessageIntake.ts"
 import * as DocumentText from "./provider/DocumentText.ts";
 import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
 import * as AgentRegistry from "./agentRegistry/AgentRegistry.ts";
+import * as Tickets from "./a2aTickets/TicketBoard.ts";
 import * as Workflows from "./workflows/Workflows.ts";
 import * as WorkflowRuntime from "./workflows/WorkflowRuntime.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
@@ -1544,6 +1547,8 @@ export const layerWsRpc = (
       const providerSessionManager = yield* ProviderSessionManager.ProviderSessionManagerV2;
       const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
       const agentRegistry = yield* AgentRegistry.AgentRegistry;
+      const ticketBoard = Option.getOrUndefined(yield* Effect.serviceOption(Tickets.TicketBoard));
+      const ticketBoardUnavailable = Effect.fail(new A2aTicketError({ reason: "storage" }));
       const workflows = yield* Workflows.Workflows;
       const workflowDefinitions = yield* WorkflowRuntime.WorkflowDefinitions;
       // The service's messages are built from its own attributes, so they are safe to send.
@@ -2097,6 +2102,11 @@ export const layerWsRpc = (
       });
 
       const handlers = ServerWsRpcGroup.of({
+        [A2A_TICKET_METHODS.list]: () => ticketBoard?.list() ?? ticketBoardUnavailable,
+        [A2A_TICKET_METHODS.create]: (input) =>
+          ticketBoard?.create(input, currentSession.subject) ?? ticketBoardUnavailable,
+        [A2A_TICKET_METHODS.dispatch]: ({ id }) =>
+          ticketBoard?.dispatch(id) ?? ticketBoardUnavailable,
         [AGENT_REGISTRY_METHODS.list]: () => agentRegistry.list(),
         [AGENT_REGISTRY_METHODS.register]: (input) => agentRegistry.register(input),
         [AGENT_REGISTRY_METHODS.remove]: ({ id }) => agentRegistry.remove(id),
@@ -4018,6 +4028,7 @@ export const WS_RPC_SERVER_OPTIONS = {
 
 export const layer = Layer.unwrap(
   Effect.gen(function* () {
+    const ticketBoard = yield* Tickets.TicketBoard;
     const serverBrowser = yield* ServerBrowser.ServerBrowser;
     const serverSelfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
     const providerMaintenanceRunner = yield* ProviderMaintenanceRunner.ProviderMaintenanceRunner;
@@ -4111,6 +4122,7 @@ export const layer = Layer.unwrap(
               Layer.provideMerge(RpcSerialization.layerJson),
               // Handler-context reporters see only request defects, not server-wide defects.
               Layer.provide(DefectReporter.layer),
+              Layer.provide(Layer.succeed(Tickets.TicketBoard, ticketBoard)),
               Layer.provide(AcpRegistrySessions.layer),
               Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)),
               // Installs outlive the connection that started them and lock across clients.
@@ -4195,4 +4207,9 @@ export const layer = Layer.unwrap(
       ),
     );
   }),
-).pipe(Layer.provide(NpmRelease.layer));
+).pipe(
+  Layer.provide(
+    Tickets.layer.pipe(Layer.provide(AgentRegistry.layer), Layer.provide(GitVcsDriver.layer)),
+  ),
+  Layer.provide(NpmRelease.layer),
+);

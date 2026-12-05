@@ -1,4 +1,5 @@
 import {
+  A2A_TICKET_METHODS,
   AGENT_REGISTRY_METHODS,
   ORCHESTRATION_V2_WS_METHODS,
   WS_METHODS,
@@ -17,6 +18,9 @@ type WsRpcMethod = RpcGroup.Rpcs<typeof WsRpcGroup>["_tag"];
 
 // Trace queries and dashboards depend on these labels, including deviations from method prefixes.
 const RPC_AGGREGATES = {
+  [A2A_TICKET_METHODS.list]: "a2aTickets",
+  [A2A_TICKET_METHODS.create]: "a2aTickets",
+  [A2A_TICKET_METHODS.dispatch]: "a2aTickets",
   [AGENT_REGISTRY_METHODS.list]: "agentRegistry",
   [AGENT_REGISTRY_METHODS.register]: "agentRegistry",
   [AGENT_REGISTRY_METHODS.remove]: "agentRegistry",

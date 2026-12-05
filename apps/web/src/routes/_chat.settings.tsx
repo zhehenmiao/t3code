@@ -188,6 +188,7 @@ function SettingsRouteLayout() {
       singleEnvironment={
         pathname === "/settings/providers" ||
         pathname === "/settings/agent-directory" ||
+        pathname === "/settings/task-board" ||
         pathname === "/settings/secrets" ||
         pathname === "/settings/tools"
       }
