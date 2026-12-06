@@ -1,113 +1,46 @@
-# T3 插件接入点
+# 多 Agent 协作接入点
 
-## 阶段 1 · Agent 名片册
+这份清单用于比较上游提交和定位 fork 的集成边界。链接行号对应阶段 4 代码提交 `374e38dc`。更新上游时，以符号和实际 diff 为准。上游基线为 `2798e4e6`，各阶段改动可从 Git 历史追溯。
 
-以下行号对应阶段 1 交付提交中的现有 T3 文件。名片数据存入所选环境的 T3 SQLite 数据库，插件独立管理 `t3_a2a_agents` 表。
+## 现有 T3 接口
 
-| 文件                                                      | 行号                                                         | 改动目的                                                     |
-| --------------------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------ |
-| `packages/contracts/src/index.ts`                         | 7–13                                                         | 公开名片的数据结构和 RPC 方法名。                            |
-| `packages/contracts/src/rpc.ts`                           | 9、2662                                                      | 将插件 RPC 加入 T3 现有 WebSocket RPC 组。                   |
-| `packages/contracts/src/clientRpcPermissions.ts`          | 19、23–24                                                    | 使客户端登记和移除操作沿用环境设置写权限。                   |
-| `apps/server/src/auth/RpcAuthorization.ts`                | 2、48                                                        | 将名片读取纳入环境会话的编排读权限校验。写权限沿用共享映射。 |
-| `apps/server/src/observability/RpcInstrumentation.ts`     | 1–6、20–22                                                   | 将名片 RPC 纳入现有请求计数和追踪。                          |
-| `apps/server/src/ws.ts`                                   | 2、146、1546、2100–2102、4011                                | 向 RPC 层提供名片服务并绑定列表、登记和移除方法。            |
-| `apps/web/src/routes/_chat.settings.tsx`                  | 190                                                          | 让名片册复用设置页的单环境选择。                             |
-| `apps/web/src/components/settings/settingsSearch.ts`      | 31、114、164、1634                                           | 增加名片册的路由、标题、设置导航入口和环境范围。             |
-| `apps/web/src/components/settings/SettingsSidebarNav.tsx` | 14、110                                                      | 为名片册导航项提供图标。                                     |
-| `apps/web/src/routeTree.gen.ts`                           | 54、275–280、330、379、430、481、530、580、919–925、967、999 | TanStack Router 生成的名片册路由登记。                       |
-| `apps/web/src/i18n/translations/de.json`                  | 22805–22846                                                  | 登记名片册界面的本地化键。                                   |
-| `apps/web/src/i18n/translations/en.json`                  | 22445–22486                                                  | 登记名片册界面的英文源文案。                                 |
-| `apps/web/src/i18n/translations/es.json`                  | 22737–22778                                                  | 登记名片册界面的本地化键。                                   |
-| `apps/web/src/i18n/translations/fr.json`                  | 22848–22889                                                  | 登记名片册界面的本地化键。                                   |
-| `apps/web/src/i18n/translations/ja.json`                  | 21693–21734                                                  | 登记名片册界面的本地化键。                                   |
-| `apps/web/src/i18n/translations/ko.json`                  | 21536–21577                                                  | 登记名片册界面的本地化键。                                   |
-| `apps/web/src/i18n/translations/pl.json`                  | 24372–24413                                                  | 登记名片册界面的本地化键。                                   |
-| `apps/web/src/i18n/translations/pt-BR.json`               | 22753–22794                                                  | 登记名片册界面的本地化键。                                   |
-| `apps/web/src/i18n/translations/ru.json`                  | 24210–24251                                                  | 登记名片册界面的本地化键。                                   |
-| `apps/web/src/i18n/translations/sv.json`                  | 22590–22631                                                  | 登记名片册界面的本地化键。                                   |
-| `apps/web/src/i18n/translations/zh.json`                  | 21159–21202                                                  | 增加名片册界面的中文文案。                                   |
+| 接入点                                                                     | 行号                               | 用途                                                                                   |
+| -------------------------------------------------------------------------- | ---------------------------------- | -------------------------------------------------------------------------------------- |
+| [共享契约入口](packages/contracts/src/index.ts#L8)                         | 8–29                               | 导出名片、角色、工单、交付验收与交接事件类型。                                         |
+| [WebSocket RPC 分组](packages/contracts/src/rpc.ts#L2663)                  | 9–10、2663–2664                    | 把名片和工单 RPC 加入既有环境连接。                                                    |
+| [共享 RPC 权限](packages/contracts/src/clientRpcPermissions.ts#L24)        | 19–30                              | 规定名片管理和工单操作的最低会话权限。                                                 |
+| [服务端 RPC 授权](apps/server/src/auth/RpcAuthorization.ts#L49)            | 2–3、49–52                         | 校验工单列表、验收预览、名片读取和当前协作权限。                                       |
+| [服务端 RPC 观测](apps/server/src/observability/RpcInstrumentation.ts#L21) | 21–31                              | 将两个 RPC 组纳入现有请求统计。                                                        |
+| [WebSocket 处理器](apps/server/src/ws.ts#L2101)                            | 2–5、149–150、1549–1551、2101–2122 | 分发名片和工单操作。工单接收当前认证会话，角色绑定通过环境认证服务核对允许绑定的会话。 |
+| [环境服务装配](apps/server/src/ws.ts#L4031)                                | 4031、4041、4135、4220–4224        | 为环境提供名片、工单和 Git 服务，向 WebSocket 处理器注入同一工单实例。                 |
 
-插件实现分别位于 `packages/contracts/src/agentRegistry.ts`、`apps/server/src/agentRegistry/`、`apps/web/src/components/agentRegistry/` 和 `apps/web/src/routes/_chat.settings.agent-directory.tsx`。
+上游的 ACP 会话实现和 Provider 包以 `2798e4e6` 为对照保持原样。工单在自己的服务中调用现有会话启动接口和 Git 服务。T3 的 ACP、编排、Git 或环境认证更新涉及下表的调用点时，需要重跑交付闭环。
 
-## 阶段 2 · 工单系统
+## 名片、工单与验收
 
-以下行号对应阶段 2 交付提交。本阶段的工单实现位于 `packages/contracts/src/a2aTickets.ts`、`apps/server/src/a2aTickets/`、`apps/web/src/components/a2aTickets/` 和 `apps/web/src/routes/_chat.settings.task-board.tsx`。
+| 实现                                                                                                                                     | 行号                             | 用途                                                                                                                            |
+| ---------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| [名片与角色契约](packages/contracts/src/agentRegistry.ts#L13)                                                                            | 13 起                            | 定义 Agent 类型、主角色与附加角色、会话权限及名片 RPC。                                                                         |
+| [名片服务](apps/server/src/agentRegistry/AgentRegistry.ts#L57)                                                                           | 57–85、122–151、179–203、226–255 | 存储名片、角色和会话绑定，解析实际操作者，管理 Agent 占用和完成计数。                                                           |
+| [工单契约](packages/contracts/src/a2aTickets.ts#L17)                                                                                     | 17 起、54–60、99–120             | 定义状态、验收预览和结果。派单人名称及验收历史是可选字段，既有工单可直接读取。                                                  |
+| [工单持久化](apps/server/src/a2aTickets/TicketStore.ts#L55)                                                                              | 47–104、138–224、228 起          | 在 SQLite 事务中记录派单、返工和状态更新。占用按仓库和文件范围校验，同一 Agent 一次领取一张活动工单。                           |
+| [工单服务的 ACP 调用](apps/server/src/a2aTickets/TicketBoard.ts#L262)                                                                    | 145–191、194–259、262–343        | 通过现有启动接口建立工单线程和 worktree，后台观察会话及重启续跑，核对工作树、文件范围、提交和远端分支。                         |
+| [工单角色校验](apps/server/src/a2aTickets/TicketAuthorization.ts#L5) 与 [派单、验收服务](apps/server/src/a2aTickets/TicketBoard.ts#L347) | 授权 5–21，工单 347 起           | 根据认证会话和工单身份校验派单与验收。对 Agent 拦截执行者自验，以及验收自己创建或派发的工单。派单、通过、退回与冲突记录操作者。 |
+| [Git 验收](apps/server/src/a2aTickets/TicketReviewGit.ts#L37)                                                                            | 37–103、107–163                  | 从 `origin` 取默认分支与交付提交，生成预览并在通过时复核两个哈希。以 `merge-tree` 算出合并结果，成功才普通推送。                |
+| [持久化和权限回归验证](apps/server/src/a2aTickets/TicketStore.test.ts#L30)                                                               | 30 起                            | 覆盖角色身份、独立文件占用、返工历史、重复请求与完成计数。                                                                      |
 
-| 文件                                                      | 行号                                                           | 改动目的                                                |
-| --------------------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------- |
-| `packages/contracts/src/index.ts`                         | 7–14                                                           | 公开工单类型和 RPC 方法名。                             |
-| `packages/contracts/src/rpc.ts`                           | 10、2664                                                       | 将工单 RPC 加入现有 WebSocket RPC 组。                  |
-| `packages/contracts/src/clientRpcPermissions.ts`          | 20、24–25                                                      | 建单和派发沿用编排操作权限。                            |
-| `apps/server/src/auth/RpcAuthorization.ts`                | 2、49                                                          | 工单列表沿用编排读权限。                                |
-| `apps/server/src/observability/RpcInstrumentation.ts`     | 2、21–23                                                       | 将工单 RPC 纳入现有请求计数和追踪。                     |
-| `apps/server/src/ws.ts`                                   | 2–3、149、1550–1551、2105–2109、4031、4125、4210–4215          | 注册环境级工单服务与 RPC 处理器，由服务器后台推进状态。 |
-| `apps/web/src/routes/_chat.settings.tsx`                  | 191                                                            | 复用设置页的单环境选择。                                |
-| `apps/web/src/components/settings/settingsSearch.ts`      | 32、116、167、1638                                             | 注册看板的路由、标题、导航和环境范围。                  |
-| `apps/web/src/components/settings/SettingsSidebarNav.tsx` | 15、112                                                        | 为工单看板导航项提供图标。                              |
-| `apps/web/src/routeTree.gen.ts`                           | 32、162–166、359、409、461、513、563、614、777–783、1009、1042 | TanStack Router 生成的工单看板路由登记。                |
-| `apps/web/src/i18n/translations/de.json`                  | 22846–22890                                                    | 增加工单看板本地化键。                                  |
-| `apps/web/src/i18n/translations/en.json`                  | 22486–22530                                                    | 增加工单看板英文源文案。                                |
-| `apps/web/src/i18n/translations/es.json`                  | 22778–22822                                                    | 增加工单看板本地化键。                                  |
-| `apps/web/src/i18n/translations/fr.json`                  | 22889–22933                                                    | 增加工单看板本地化键。                                  |
-| `apps/web/src/i18n/translations/ja.json`                  | 21734–21778                                                    | 增加工单看板本地化键。                                  |
-| `apps/web/src/i18n/translations/ko.json`                  | 21577–21621                                                    | 增加工单看板本地化键。                                  |
-| `apps/web/src/i18n/translations/pl.json`                  | 24413–24457                                                    | 增加工单看板本地化键。                                  |
-| `apps/web/src/i18n/translations/pt-BR.json`               | 22794–22838                                                    | 增加工单看板本地化键。                                  |
-| `apps/web/src/i18n/translations/ru.json`                  | 24251–24295                                                    | 增加工单看板本地化键。                                  |
-| `apps/web/src/i18n/translations/sv.json`                  | 22631–22675                                                    | 增加工单看板本地化键。                                  |
-| `apps/web/src/i18n/translations/zh.json`                  | 21202–21246                                                    | 增加工单看板中文文案。                                  |
+环境数据库为 `<base>/userdata/statev2.sqlite`。名片、角色、会话绑定分别存于 `t3_a2a_agents`、`t3_a2a_agent_roles`、`t3_a2a_agent_sessions`。工单状态、交付结果和验收历史存于 `t3_a2a_tickets`。工单状态对会话编排异步推进。合并冲突保留待验收状态，退回后使用原线程、worktree 和工单分支继续。
 
-阶段 1 的插件文件 `apps/server/src/agentRegistry/AgentRegistry.ts` 第 15–16、87–105 行增加占用与释放接口，用于在同一个 SQLite 事务中协调名片状态和工单派发。
+## 协作工作区
 
-工单和状态历史保存在环境数据库的 `t3_a2a_tickets`。派发先持久化工单和占用，再由后台启动 T3 的 ACP 会话。后台读取该会话的执行状态和重启续跑记录。收到用户输入请求时，派单方可在原 ACP 会话补充材料。任务结束后，后台用 Git 核对工作树、文件范围和远端分支的提交。核对成功后将交付回填为待验收。看板通过环境 RPC 定期刷新。
+| 接入点                                                                                                                                                                                                                         | 行号                                       | 用途                                                                                                                                                                        |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [工作区路由](apps/web/src/routes/_chat.collaboration.tsx#L4) 和 [生成的路由树](apps/web/src/routeTree.gen.ts#L27)                                                                                                              | 路由 4 起，路由树 27、33、56、137–141      | 在认证应用壳内提供 `/collaboration`，为环境、交接视图与减少动效保留 URL 状态。                                                                                              |
+| [侧栏入口](apps/web/src/components/sidebar/SidebarChrome.tsx#L212)、[侧栏挂载](apps/web/src/components/Sidebar.tsx#L3229) 和 [返回行为](apps/web/src/components/sidebar/mainAppLocation.ts#L12)                                | 212–232、3229、12–19                       | 提供一级入口，并接入已有的主工作区返回机制。                                                                                                                                |
+| [命令面板](apps/web/src/components/CommandPalette.tsx#L1880)                                                                                                                                                                   | 1880–1889                                  | 支持打开协作平台的全局命令。                                                                                                                                                |
+| [设置页环境范围](apps/web/src/routes/_chat.settings.tsx#L190)、[设置搜索](apps/web/src/components/settings/settingsSearch.ts#L115) 和 [设置导航](apps/web/src/components/settings/SettingsSidebarNav.tsx#L111)                 | 190–191、31–32 与 115–116、111–112         | 兼容原有名片册、工单看板和角色配置入口。                                                                                                                                    |
+| [名片状态](apps/web/src/components/agentRegistry/agentRegistryState.ts#L9) 和 [工单状态](apps/web/src/components/a2aTickets/ticketState.ts#L10)                                                                                | 两文件 9–45、10–57                         | 按所选环境读取数据，复用连接权限和命令机制。工单查询定时刷新，派单和验收成功后刷新相关状态。                                                                                |
+| [协作界面](apps/web/src/components/a2aTickets/CollaborationWorkspace.tsx#L40)、[视图数据](apps/web/src/components/a2aTickets/collaborationModel.ts#L52) 和 [交接曲线](apps/web/src/components/a2aTickets/HandoffGraph.tsx#L25) | 界面 40、118、195，数据 52 起，曲线 25–109 | 复用工单编辑、验收与名片管理。按工单历史计算泳道及交接关系，已记录的身份来自真实工单。流光由 SVG 路径和页面帧回调驱动，面板和工单过渡使用 [Motion](apps/web/package.json)。 |
+| [本地化目录](apps/web/src/i18n/translations)                                                                                                                                                                                   | 由 GT 生成键                               | 协作新增文案在 Web 目录登记，附中文和英文文案。                                                                                                                             |
 
-## 阶段 3 · 交付验收
-
-以下行号对应阶段 3 交付提交。验收逻辑位于 `apps/server/src/a2aTickets/`，界面复用工单看板。
-
-| 文件                                                  | 行号        | 改动目的                                   |
-| ----------------------------------------------------- | ----------- | ------------------------------------------ |
-| `packages/contracts/src/index.ts`                     | 9、14–16    | 公开预览、通过、驳回与验收结果类型。       |
-| `packages/contracts/src/clientRpcPermissions.ts`      | 26–27       | 合并需要源码写权限，驳回沿用编排操作权限。 |
-| `apps/server/src/auth/RpcAuthorization.ts`            | 50          | 验收预览沿用编排读权限。                   |
-| `apps/server/src/observability/RpcInstrumentation.ts` | 24–26       | 为验收 RPC 登记请求计数和追踪。            |
-| `apps/server/src/ws.ts`                               | 2106–2111   | 把验收 RPC 交给工单服务。                  |
-| `apps/web/src/i18n/translations/de.json`              | 22890–22915 | 登记验收界面的本地化键。                   |
-| `apps/web/src/i18n/translations/en.json`              | 22530–22555 | 登记验收界面的英文源文案。                 |
-| `apps/web/src/i18n/translations/es.json`              | 22822–22847 | 登记验收界面的本地化键。                   |
-| `apps/web/src/i18n/translations/fr.json`              | 22933–22958 | 登记验收界面的本地化键。                   |
-| `apps/web/src/i18n/translations/ja.json`              | 21778–21803 | 登记验收界面的本地化键。                   |
-| `apps/web/src/i18n/translations/ko.json`              | 21621–21646 | 登记验收界面的本地化键。                   |
-| `apps/web/src/i18n/translations/pl.json`              | 24457–24482 | 登记验收界面的本地化键。                   |
-| `apps/web/src/i18n/translations/pt-BR.json`           | 22838–22863 | 登记验收界面的本地化键。                   |
-| `apps/web/src/i18n/translations/ru.json`              | 24295–24320 | 登记验收界面的本地化键。                   |
-| `apps/web/src/i18n/translations/sv.json`              | 22675–22700 | 登记验收界面的本地化键。                   |
-| `apps/web/src/i18n/translations/zh.json`              | 21246–21272 | 增加验收界面的中文文案。                   |
-
-通过验收前会重新核对预览关联的提交，先在 Git 对象库计算合并，再向默认分支发起普通推送。冲突会记在待验收工单上，供远程客户端重新打开时查看。驳回会保留工作树和 ACP 会话，用原工单身份续派返工。阶段 1 的 `apps/server/src/agentRegistry/AgentRegistry.ts` 增加完成计数接口，与工单关单一起提交到环境数据库。
-
-## 补充 · 角色权限
-
-| 文件                                                  | 行号                                       | 改动目的                                                                         |
-| ----------------------------------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------- |
-| `packages/contracts/src/index.ts`                     | 21、25–27                                  | 公开角色、会话权限与角色指派契约。                                               |
-| `packages/contracts/src/clientRpcPermissions.ts`      | 24–30                                      | 名片管理沿用访问管理权限。工单接受只读配对的会话，操作权限由工单服务按角色判定。 |
-| `apps/server/src/auth/RpcAuthorization.ts`            | 52                                         | 允许有编排读取权限的会话查询自身协作权限。                                       |
-| `apps/server/src/observability/RpcInstrumentation.ts` | 30–31                                      | 登记角色指派和协作权限查询。                                                     |
-| `apps/server/src/ws.ts`                               | 5、2103、2105、2107、2109、2111、2115–2122 | 将已认证的会话传给工单服务，并由环境认证服务核对可绑定会话。                     |
-| `apps/web/src/i18n/translations/de.json`              | 22915–22928                                | 登记角色界面的本地化键。                                                         |
-| `apps/web/src/i18n/translations/en.json`              | 22555–22568                                | 登记角色界面的英文源文案。                                                       |
-| `apps/web/src/i18n/translations/es.json`              | 22847–22860                                | 登记角色界面的本地化键。                                                         |
-| `apps/web/src/i18n/translations/fr.json`              | 22958–22971                                | 登记角色界面的本地化键。                                                         |
-| `apps/web/src/i18n/translations/ja.json`              | 21803–21816                                | 登记角色界面的本地化键。                                                         |
-| `apps/web/src/i18n/translations/ko.json`              | 21646–21659                                | 登记角色界面的本地化键。                                                         |
-| `apps/web/src/i18n/translations/pl.json`              | 24482–24495                                | 登记角色界面的本地化键。                                                         |
-| `apps/web/src/i18n/translations/pt-BR.json`           | 22863–22876                                | 登记角色界面的本地化键。                                                         |
-| `apps/web/src/i18n/translations/ru.json`              | 24320–24333                                | 登记角色界面的本地化键。                                                         |
-| `apps/web/src/i18n/translations/sv.json`              | 22700–22713                                | 登记角色界面的本地化键。                                                         |
-| `apps/web/src/i18n/translations/zh.json`              | 21272–21285                                | 增加角色界面的中文文案。                                                         |
-
-总负责人从持有访问管理权限的已认证 T3 会话进入。为 Agent 配对时只授予编排读取权限，再在名片的「编辑角色」绑定该会话。该会话通过工单接口取得卡片对应的派单或验收权限。撤销会话沿用 T3 的「共享与访问」。旧名片默认主角色为执行，既有工单无需回填才能由总负责人验收。
-
-服务端在执行 Git 或写入工单状态前，核对已认证的 Agent 身份和工单中的派单、接单身份。总负责人保留原环境范围校验。此处只约束协作工单操作，仓库自身的推送权限仍由 Git 远端管理。角色改变不修改 ACP 会话的认证实现。
+阶段 0.5 对遥测和连接的处理独立记录在[对外通信审计](./TELEMETRY_AUDIT.md)。维护时沿用其中的保留裁定，并核对上游是否重新引入已移除的上报入口。
