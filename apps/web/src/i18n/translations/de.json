@@ -22955,5 +22955,36 @@
   "e68ba0fe9cece1a9": "Recent exchanges",
   "c7f403bcdf876518": "No handoffs yet.",
   "04946eaea577c841": "Dispatch & review",
-  "0f6347eb7f07b558": "Recent exchanges"
+  "0f6347eb7f07b558": "Recent exchanges",
+  "3927c3e320e03996": "Filter by ticket status",
+  "3fe9728594a7340c": "Clear filters",
+  "42dfefb26dce6d95": "Replay handoff",
+  "4ae99092e0545110": "List view",
+  "5664e5b41918f53b": "In review",
+  "58a56cb3f0905132": "Show more",
+  "5b602c92e55e3536": "Ticket not found in this environment.",
+  "7396d44bd1e6a2d7": "Clear search",
+  "7d7617b3c8478789": "Drafts",
+  "9e05ee92475b547f": "Search tickets",
+  "c1feef6bfbc0e49c": "Agent status",
+  "c5751b927a8d900a": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " tickets across this environment"
+  ],
+  "c5ffd69bde4aaf76": "No tickets match your filters.",
+  "cc749de84aa8ff34": "All tickets",
+  "e0dda0a0f636f7c7": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " matching tickets"
+  ],
+  "e2409a74e480d0c1": "Blocked",
+  "ebc91ff0756f0e11": "All agents",
+  "ed72509f365fa6a8": "Search title, ticket ID, or file",
+  "fda52e944dabf61c": "Busy"
 }

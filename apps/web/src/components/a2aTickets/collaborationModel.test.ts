@@ -1,6 +1,6 @@
 import { ProjectId, ProviderInstanceId, type A2aTicket } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { projectCollaboration } from "./collaborationModel";
+import { filterTicketBoard, getAgentPresence, projectCollaboration } from "./collaborationModel";
 
 const at = "2026-12-05T00:00:00.000Z";
 const dispatchAt = "2026-12-05T00:01:00.000Z";
@@ -37,19 +37,21 @@ const ticket: A2aTicket = {
 };
 
 describe("collaboration projection", () => {
-  it("retains the lane entry time when a merge conflict leaves a delivery in review", () => {
+  it("places a current merge conflict in attention while preserving the delivery and handoff", () => {
     const review = { kind: "conflict", at: reviewedAt, reviewerName: "Verifier" } as const;
     const result = projectCollaboration(
       [
         {
           ...ticket,
           dispatcherName: "Owner",
+          acceptance: { kind: "conflict", targetBranch: "main", files: ["notes.md"] },
           reviewHistory: [{ ...review, reviewerAgentId: "00000000-0000-4000-8000-000000000002" }],
         },
       ],
       [],
     );
-    expect(result.board.review[0]?.enteredAt).toBe(deliveredAt);
+    expect(result.board.review).toEqual([]);
+    expect(result.board.attention[0]?.enteredAt).toBe(reviewedAt);
     expect(result.deliveries.get(ticket.assigneeId)?.commit).toBe(commit);
     expect(
       result.relations.map((relation) => ({
@@ -87,5 +89,23 @@ describe("collaboration projection", () => {
       { id: "unknown-reviewer", name: null },
       { id: "unknown-dispatcher", name: null },
     ]);
+  });
+
+  it("combines assignee, ticket ID, and file search across lanes", () => {
+    const other = { ...ticket, assigneeId: "other", status: "completed" } as const;
+    const { board } = projectCollaboration([ticket, other], []);
+    const filtered = filterTicketBoard(board, " NOTES.MD  36937afe ", ticket.assigneeId);
+    expect(filtered.review.map(({ ticket: match }) => match)).toEqual([ticket]);
+    expect(filtered.done).toEqual([]);
+    expect(filterTicketBoard(board, "missing notes.md").review).toEqual([]);
+  });
+
+  it("distinguishes blocked work from stale registration state after tickets load", () => {
+    expect(getAgentPresence({ ...ticket, status: "needs-materials" }, ticket.id, true)).toBe(
+      "needs-materials",
+    );
+    expect(getAgentPresence({ ...ticket, status: "working" }, null, true)).toBe("working");
+    expect(getAgentPresence(undefined, ticket.id, false)).toBe("working");
+    expect(getAgentPresence(undefined, ticket.id, true)).toBe("idle");
   });
 });

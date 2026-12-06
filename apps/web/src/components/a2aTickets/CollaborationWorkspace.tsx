@@ -1,12 +1,23 @@
 import styles from "./collaboration.module.css";
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
 import type { EnvironmentId, RegisteredAgent } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
-import { T, useGT, useLocale } from "gt-react";
-import { BotIcon, Columns3Icon, ContactRoundIcon, RouteIcon, PlusIcon } from "lucide-react";
-import { LayoutGroup, motion, MotionConfig } from "motion/react";
-import { useEffect, useState } from "react";
+import { T, Var, useGT } from "gt-react";
+import {
+  ArrowDownIcon,
+  ArrowUpRightIcon,
+  BotIcon,
+  Columns3Icon,
+  ContactRoundIcon,
+  ListIcon,
+  PlusIcon,
+  RouteIcon,
+  SearchIcon,
+  XIcon,
+} from "lucide-react";
+import { MotionConfig } from "motion/react";
+import { useDeferredValue, useRef, useState } from "react";
 
 import { isElectron } from "~/env";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
@@ -20,156 +31,116 @@ import {
 import { AgentRoleBadges } from "../agentRegistry/AgentRolesDialog";
 import { collaborationAccess, registeredAgents } from "../agentRegistry/agentRegistryState";
 import { Button } from "../ui/button";
-import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { Sheet, SheetHeader, SheetPopup, SheetTitle } from "../ui/sheet";
 import { SidebarInset } from "../ui/sidebar";
 import { Switch } from "../ui/switch";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
-import { lanes, projectCollaboration } from "./collaborationModel";
+import { CollaborationBoard, useLaneLabels } from "./CollaborationBoard";
+import {
+  filterTicketBoard,
+  getAgentPresence,
+  lanes,
+  projectCollaboration,
+  type Lane,
+} from "./collaborationModel";
 import { HandoffGraph } from "./HandoffGraph";
-import { canReviewTicket, TicketDetail, TicketStatus } from "./TicketBoardSettings";
+import { canReviewTicket, TicketDetail } from "./TicketBoardSettings";
 import { TicketEditor } from "./TicketEditor";
 import { createTicket, dispatchTicket, ticketQuery } from "./ticketState";
 
 export interface CollaborationSearch {
   env?: string | undefined;
-  view?: "handoffs" | undefined;
+  view?: "handoffs" | "list" | undefined;
   motion?: "off" | undefined;
+  lane?: Lane | undefined;
+  agent?: string | undefined;
+  ticket?: string | undefined;
 }
 
-function TicketLanes({
-  board,
-  reduced,
-  onTicket,
-}: {
-  board: ReturnType<typeof projectCollaboration>["board"];
-  reduced: boolean;
-  onTicket: (id: string) => void;
-}) {
-  const gt = useGT();
-  const locale = useLocale();
-  const relative = new Intl.RelativeTimeFormat(locale, { numeric: "always", style: "short" });
-  const [now, setNow] = useState(Date.now);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Recalculate elapsed durations as the wall clock advances.
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
-    return () => window.clearInterval(timer);
-  }, []);
-  const labels = {
-    draft: gt`Awaiting dispatch`,
-    active: gt`In progress`,
-    attention: gt`Needs attention`,
-    review: gt`Ready for acceptance`,
-    done: gt`Closed tickets`,
-  };
-  function elapsed(at: string) {
-    const minutes = Math.floor(Math.max(0, now - Date.parse(at)) / 60_000);
-    if (minutes >= 1440) return relative.format(-Math.floor(minutes / 1440), "day");
-    if (minutes >= 60) return relative.format(-Math.floor(minutes / 60), "hour");
-    return minutes > 0 ? relative.format(-minutes, "minute") : gt`Just now`;
-  }
-  return (
-    <LayoutGroup>
-      <div className={styles.lanes} aria-label={gt`Ticket workflow`}>
-        {lanes.map((lane) => (
-          <section className={styles.lane} key={lane} data-lane={lane}>
-            <h3>
-              <span>{labels[lane]}</span>
-              <span>{board[lane].length}</span>
-            </h3>
-            {board[lane].length === 0 ? (
-              <p className={styles.empty}>
-                <T>No tickets</T>
-              </p>
-            ) : (
-              <ul>
-                {board[lane].map(({ ticket, enteredAt }) => (
-                  <motion.li
-                    key={ticket.id}
-                    {...(reduced ? {} : { layoutId: ticket.id })}
-                    className={styles.card}
-                  >
-                    <button
-                      type="button"
-                      className={styles.ticket}
-                      onClick={() => onTicket(ticket.id)}
-                    >
-                      <span className={styles.ticketTitle}>{ticket.title}</span>
-                      <span className={styles.ticketAssignee}>{ticket.assigneeName}</span>
-                      <TicketStatus status={ticket.status} />
-                      {ticket.acceptance?.kind === "conflict" ? (
-                        <span data-collaboration-status="" data-status="failed">
-                          <T>Merge conflict</T>
-                        </span>
-                      ) : null}
-                      <time dateTime={enteredAt}>{elapsed(enteredAt)}</time>
-                    </button>
-                  </motion.li>
-                ))}
-              </ul>
-            )}
-          </section>
-        ))}
-      </div>
-    </LayoutGroup>
-  );
-}
-
-function AgentWall({
+function AgentPanel({
   agents,
   projection,
-  reduced,
   ticketsLoaded,
+  agentFilter,
+  onAgent,
   onTicket,
 }: {
   agents: readonly RegisteredAgent[];
   projection: ReturnType<typeof projectCollaboration>;
-  reduced: boolean;
   ticketsLoaded: boolean;
+  agentFilter: string | undefined;
+  onAgent: (id: string) => void;
   onTicket: (id: string) => void;
 }) {
+  const gt = useGT();
+  const labels = {
+    working: gt`Busy`,
+    "needs-materials": gt`Needs input`,
+    idle: gt`Idle`,
+  };
+  const entries = agents.map((agent) => ({
+    agent,
+    current: projection.active.get(agent.id),
+    delivery: projection.deliveries.get(agent.id),
+    presence: getAgentPresence(
+      projection.active.get(agent.id),
+      agent.activeTicketId,
+      ticketsLoaded,
+    ),
+  }));
+  const rank = { "needs-materials": 0, working: 1, idle: 2 };
+  entries.sort((a, b) => rank[a.presence] - rank[b.presence]);
   return (
     <ul className={styles.agents}>
-      {agents.map((agent) => {
-        const current = projection.active.get(agent.id);
-        const delivery = projection.deliveries.get(agent.id);
-        const activeId = current?.id ?? (ticketsLoaded ? null : agent.activeTicketId);
-        return (
-          <motion.li key={agent.id} layout={reduced ? false : "position"} className={styles.card}>
-            <div className={styles.agentHeading}>
-              <span className={styles.agentIcon}>
-                <BotIcon size={20} aria-hidden />
-              </span>
-              <h3>{agent.name}</h3>
-              <span data-collaboration-status="" data-status={activeId ? "working" : "idle"}>
-                {activeId ? <T>Busy</T> : <T>Idle</T>}
-              </span>
-            </div>
+      {entries.map(({ agent, current, delivery, presence }) => (
+        <li key={agent.id} data-selected={agentFilter === agent.id}>
+          <button
+            type="button"
+            className={styles.agentFilter}
+            aria-pressed={agentFilter === agent.id}
+            onClick={() => onAgent(agent.id)}
+          >
+            <span className={styles.agentIcon}>
+              <BotIcon size={17} aria-hidden />
+            </span>
+            <span className={styles.agentName}>{agent.name}</span>
+            <span data-collaboration-status="" data-status={presence}>
+              {labels[presence]}
+            </span>
+          </button>
+          <div className={styles.agentInformation}>
             <AgentRoleBadges agent={agent} />
             {current ? (
-              <div className={styles.agentWork}>
-                <button type="button" onClick={() => onTicket(current.id)}>
-                  {current.title}
-                </button>
-                <p>{current.repository.split(/[\\/]/).at(-1) || current.repository}</p>
-                <p>{current.files.join(", ")}</p>
-              </div>
-            ) : activeId ? (
-              <code className={styles.agentWork}>{activeId}</code>
+              <button
+                type="button"
+                className={styles.agentTopic}
+                onClick={() => onTicket(current.id)}
+              >
+                <span>{current.title}</span>
+                <ArrowUpRightIcon size={13} aria-hidden />
+              </button>
             ) : null}
             {delivery ? (
               <div className={styles.agentDelivery}>
                 <span>
                   <T>Latest delivery</T>
                 </span>
-                <button type="button" onClick={() => onTicket(delivery.ticket.id)}>
-                  {delivery.ticket.title} <code>{delivery.commit.slice(0, 7)}</code>
+                <button
+                  type="button"
+                  className={styles.agentTopic}
+                  onClick={() => onTicket(delivery.ticket.id)}
+                >
+                  <span>{delivery.ticket.title}</span>
+                  <ArrowUpRightIcon size={13} aria-hidden />
                 </button>
+                <code>{delivery.commit.slice(0, 7)}</code>
               </div>
             ) : null}
-          </motion.li>
-        );
-      })}
+          </div>
+        </li>
+      ))}
     </ul>
   );
 }
@@ -184,52 +155,95 @@ function CollaborationViews({
   updateSearch: (search: Partial<CollaborationSearch>) => void;
 }) {
   const gt = useGT();
+  const labels = useLaneLabels();
   const target = { environmentId, input: {} };
-  const ticketsResult = useAtomValue(ticketQuery(target));
-  const agentsResult = useAtomValue(registeredAgents(target));
+  const ticketsAtom = ticketQuery(target);
+  const agentsAtom = registeredAgents(target);
+  const ticketsResult = useAtomValue(ticketsAtom);
+  const agentsResult = useAtomValue(agentsAtom);
+  const refreshTickets = useAtomRefresh(ticketsAtom);
+  const refreshAgents = useAtomRefresh(agentsAtom);
   const access = AsyncResult.getOrElse(useAtomValue(collaborationAccess(target)), () => null);
   const mayCreate = useAtomValue(createTicket.permissionAtom(environmentId));
   const mayDispatch = useAtomValue(dispatchTicket.permissionAtom(environmentId));
-  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [creating, setCreating] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const ticketPanel = useRef<HTMLElement>(null);
+  const agentPanel = useRef<HTMLElement>(null);
+  const deferredQuery = useDeferredValue(query);
   const systemReduced = useMediaQuery("(prefers-reduced-motion: reduce)");
   const reduced = systemReduced || search.motion === "off";
   const tickets = AsyncResult.getOrElse(ticketsResult, () => []);
   const agents = AsyncResult.getOrElse(agentsResult, () => []);
-  const selected = tickets.find((ticket) => ticket.id === selectedId);
-  const projection = projectCollaboration(tickets, agents);
+  const selected = tickets.find((ticket) => ticket.id === search.ticket);
   const view = search.view ?? "board";
+  const projection = projectCollaboration(tickets, agents);
+  const board = filterTicketBoard(projection.board, deferredQuery, search.agent);
+  const assigneeNames = new Map(tickets.map((ticket) => [ticket.assigneeId, ticket.assigneeName]));
+  for (const agent of agents) assigneeNames.set(agent.id, agent.name);
+  const allAgents = gt`All agents`;
+  const assignees = [
+    { value: "", label: allAgents },
+    ...Array.from(assigneeNames, ([value, label]) => ({ value, label })).sort((a, b) =>
+      a.label.localeCompare(b.label),
+    ),
+  ];
+  const visibleCount = search.lane
+    ? board[search.lane].length
+    : lanes.reduce((count, lane) => count + board[lane].length, 0);
+  const filtered = Boolean(search.lane || search.agent || query.trim());
+  const agentsHeading = gt`Agent status`;
+
+  function openTicket(ticket: string) {
+    updateSearch({ env: environmentId, ticket });
+  }
+
+  function clearFilters() {
+    setQuery("");
+    updateSearch({ lane: undefined, agent: undefined });
+  }
+
+  function filterByAgent(id: string) {
+    updateSearch({
+      agent: search.agent === id ? undefined : id,
+      ...(view === "handoffs" ? { view: undefined } : {}),
+    });
+    if (ticketPanel.current && ticketPanel.current.getBoundingClientRect().top < 0) {
+      ticketPanel.current.scrollIntoView({ block: "start" });
+    }
+  }
+
   return (
-    <MotionConfig reducedMotion={reduced ? "always" : "never"} transition={{ duration: 0.2 }}>
-      <div className={styles.toolbar}>
-        <div className={styles.views} role="group" aria-label={gt`Collaboration views`}>
-          <Button
-            variant="ghost"
-            aria-pressed={view === "board"}
-            onClick={() => updateSearch({ view: undefined })}
-          >
-            <Columns3Icon aria-hidden />
-            <T>Task board</T>
-          </Button>
-          <Button
-            variant="ghost"
-            aria-pressed={view === "handoffs"}
-            onClick={() => updateSearch({ view: "handoffs" })}
-          >
-            <RouteIcon aria-hidden />
-            <T>Handoffs</T>
-          </Button>
+    <MotionConfig reducedMotion={reduced ? "always" : "never"} transition={{ duration: 0.22 }}>
+      <div className={styles.overview}>
+        <div>
+          <h2>
+            <T>Ticket workflow</T>
+          </h2>
+          {ticketsResult._tag === "Success" ? (
+            <p>
+              <T>
+                <Var>{tickets.length}</Var> tickets across this environment
+              </T>
+            </p>
+          ) : null}
         </div>
-        <div className={styles.actions}>
-          <label className={styles.motion}>
-            <Switch
+        <div className={styles.overviewActions}>
+          <div className={styles.agentJump}>
+            <Button
               size="sm"
-              checked={reduced}
-              disabled={systemReduced}
-              onCheckedChange={(checked) => updateSearch({ motion: checked ? "off" : undefined })}
-            />
-            <T>Reduce motion</T>
-          </label>
+              variant="ghost"
+              aria-controls="collaboration-agents"
+              onClick={() => {
+                agentPanel.current?.scrollIntoView({ block: "start" });
+                agentPanel.current?.focus({ preventScroll: true });
+              }}
+            >
+              <BotIcon aria-hidden />
+              <span>{agentsHeading}</span>
+              <ArrowDownIcon aria-hidden />
+            </Button>
+          </div>
           {mayCreate && access?.canDispatch ? (
             <Button onClick={() => setCreating(`T3-${randomUUID()}`)}>
               <PlusIcon aria-hidden />
@@ -238,12 +252,192 @@ function CollaborationViews({
           ) : null}
         </div>
       </div>
-      <div className={styles.layout}>
-        <aside className={styles.panel}>
-          <div className={styles.panelHeading}>
-            <h2>
-              <T>Agent status</T>
-            </h2>
+      <div className={styles.workspaceGrid}>
+        <section
+          className={styles.mainPanel}
+          ref={ticketPanel}
+          aria-label={gt`Collaboration views`}
+        >
+          <div className={styles.viewbar}>
+            <div className={styles.views} role="group" aria-label={gt`Collaboration views`}>
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-pressed={view === "board"}
+                onClick={() => updateSearch({ view: undefined })}
+              >
+                <Columns3Icon aria-hidden />
+                <T>Task board</T>
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-pressed={view === "list"}
+                onClick={() => updateSearch({ view: "list" })}
+              >
+                <ListIcon aria-hidden />
+                <T>List view</T>
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-pressed={view === "handoffs"}
+                onClick={() => updateSearch({ view: "handoffs" })}
+              >
+                <RouteIcon aria-hidden />
+                <T>Handoffs</T>
+              </Button>
+            </div>
+            {view === "handoffs" ? (
+              <label className={styles.motion}>
+                <Switch
+                  size="sm"
+                  checked={reduced}
+                  disabled={systemReduced}
+                  onCheckedChange={(checked) =>
+                    updateSearch({ motion: checked ? "off" : undefined })
+                  }
+                />
+                <T>Reduce motion</T>
+              </label>
+            ) : null}
+          </div>
+          {ticketsResult._tag === "Initial" ? (
+            <p role="status" className={styles.notice}>
+              <T>Loading tickets…</T>
+            </p>
+          ) : null}
+          {ticketsResult._tag === "Failure" ? (
+            <div role="alert" className={styles.notice}>
+              <p>
+                <T>Could not load tickets.</T>
+              </p>
+              <Button size="sm" variant="outline" onClick={refreshTickets}>
+                <T>Retry</T>
+              </Button>
+            </div>
+          ) : null}
+          {ticketsResult._tag === "Success" && view === "handoffs" ? (
+            <div className={styles.handoffPanel}>
+              <h3>
+                <T>Agent handoffs</T>
+              </h3>
+              <HandoffGraph
+                relations={projection.relations}
+                reduced={reduced}
+                onTicket={openTicket}
+              />
+            </div>
+          ) : null}
+          {ticketsResult._tag === "Success" && view !== "handoffs" ? (
+            <>
+              <div className={styles.filters}>
+                <InputGroup className="min-w-0 flex-[1_1_15rem]">
+                  <InputGroupAddon>
+                    <SearchIcon aria-hidden />
+                  </InputGroupAddon>
+                  <InputGroupInput
+                    type="search"
+                    value={query}
+                    aria-label={gt`Search tickets`}
+                    placeholder={gt`Search title, ticket ID, or file`}
+                    onChange={(event) => setQuery(event.currentTarget.value)}
+                  />
+                  {query ? (
+                    <InputGroupAddon align="inline-end">
+                      <Button
+                        size="icon-xs"
+                        variant="ghost"
+                        aria-label={gt`Clear search`}
+                        onClick={() => setQuery("")}
+                      >
+                        <XIcon aria-hidden />
+                      </Button>
+                    </InputGroupAddon>
+                  ) : null}
+                </InputGroup>
+                <div className={styles.assigneeSelect}>
+                  <Select
+                    items={assignees}
+                    value={search.agent ?? ""}
+                    onValueChange={(id) => updateSearch({ agent: id || undefined })}
+                  >
+                    <SelectTrigger aria-label={gt`Assignee`}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectPopup data-collaboration-theme="">
+                      {assignees.map(({ value, label }) => (
+                        <SelectItem key={value} value={value}>
+                          {label}
+                        </SelectItem>
+                      ))}
+                    </SelectPopup>
+                  </Select>
+                </div>
+              </div>
+              <div className={styles.flow} role="group" aria-label={gt`Filter by ticket status`}>
+                <button
+                  type="button"
+                  aria-pressed={search.lane === undefined}
+                  onClick={() => updateSearch({ lane: undefined })}
+                >
+                  <span>
+                    <T>All tickets</T>
+                  </span>
+                </button>
+                {lanes.map((lane) => (
+                  <button
+                    key={lane}
+                    type="button"
+                    data-lane={lane}
+                    aria-pressed={search.lane === lane}
+                    onClick={() => updateSearch({ lane: search.lane === lane ? undefined : lane })}
+                  >
+                    <span className={styles.laneDot} aria-hidden />
+                    <span>{labels[lane]}</span>
+                    <span className={styles.count}>{board[lane].length}</span>
+                  </button>
+                ))}
+              </div>
+              {filtered ? (
+                <div className={styles.results}>
+                  <span role="status">
+                    <T>
+                      <Var>{visibleCount}</Var> matching tickets
+                    </T>
+                  </span>
+                  <Button size="sm" variant="ghost" onClick={clearFilters}>
+                    <T>Clear filters</T>
+                  </Button>
+                </div>
+              ) : null}
+              {visibleCount === 0 ? (
+                <p className={styles.notice}>
+                  {filtered ? <T>No tickets match your filters.</T> : <T>No tickets</T>}
+                </p>
+              ) : (
+                <CollaborationBoard
+                  board={board}
+                  focusedLane={search.lane}
+                  layout={view}
+                  reduced={reduced}
+                  onTicket={openTicket}
+                />
+              )}
+            </>
+          ) : null}
+        </section>
+        <aside
+          id="collaboration-agents"
+          className={styles.agentPanel}
+          aria-labelledby="collaboration-agents-heading"
+          ref={agentPanel}
+          tabIndex={-1}
+        >
+          <div className={styles.agentPanelHeading}>
+            <h3 id="collaboration-agents-heading">
+              {agentsHeading} <span className={styles.count}>{agents.length}</span>
+            </h3>
             <Button
               size="icon-sm"
               variant="ghost"
@@ -254,89 +448,78 @@ function CollaborationViews({
             </Button>
           </div>
           {agentsResult._tag === "Initial" ? (
-            <p role="status" className={styles.loading}>
+            <p role="status" className={styles.notice}>
               <T>Loading agents…</T>
             </p>
           ) : null}
           {agentsResult._tag === "Failure" ? (
-            <p role="alert">
-              <T>Could not load agent directory.</T>
-            </p>
+            <div role="alert" className={styles.notice}>
+              <p>
+                <T>Could not load agent directory.</T>
+              </p>
+              <Button size="sm" variant="outline" onClick={refreshAgents}>
+                <T>Retry</T>
+              </Button>
+            </div>
           ) : null}
           {agentsResult._tag === "Success" && agents.length === 0 ? (
-            <p className={styles.empty}>
+            <p className={styles.notice}>
               <T>No agents registered.</T>
             </p>
           ) : null}
-          <AgentWall
+          <AgentPanel
             agents={agents}
             projection={projection}
-            reduced={reduced}
             ticketsLoaded={ticketsResult._tag === "Success"}
-            onTicket={setSelectedId}
+            agentFilter={search.agent}
+            onAgent={filterByAgent}
+            onTicket={openTicket}
           />
         </aside>
-        <motion.section
-          key={view}
-          className={styles.panel}
-          initial={reduced ? false : { opacity: 0, y: 4 }}
-          animate={{ opacity: 1, y: 0 }}
-        >
-          <div className={styles.panelHeading}>
-            <h2>{view === "board" ? <T>Ticket workflow</T> : <T>Agent handoffs</T>}</h2>
-          </div>
-          {ticketsResult._tag === "Initial" ? (
-            <p role="status" className={styles.loading}>
-              <T>Loading tickets…</T>
-            </p>
-          ) : null}
-          {ticketsResult._tag === "Failure" ? (
-            <p role="alert">
-              <T>Could not load tickets.</T>
-            </p>
-          ) : null}
-          {ticketsResult._tag === "Success" ? (
-            view === "board" ? (
-              <TicketLanes board={projection.board} reduced={reduced} onTicket={setSelectedId} />
-            ) : (
-              <HandoffGraph
-                relations={projection.relations}
-                reduced={reduced}
-                onTicket={setSelectedId}
-              />
-            )
-          ) : null}
-        </motion.section>
       </div>
-      {selected ? (
-        <Dialog
+      {search.ticket && ticketsResult._tag === "Success" ? (
+        <Sheet
           open
           onOpenChange={(open) => {
-            if (!open) setSelectedId(null);
+            if (!open) updateSearch({ ticket: undefined });
           }}
         >
-          <DialogPopup data-collaboration-theme="" className="sm:max-w-2xl">
-            <DialogHeader>
-              <DialogTitle>
+          <SheetPopup
+            data-collaboration-theme=""
+            {...(reduced ? { transitionDurationMs: 0 } : {})}
+            className="w-full sm:w-[min(34rem,95vw)] sm:max-w-none"
+          >
+            <SheetHeader>
+              <SheetTitle>
                 <T>Ticket details</T>
-              </DialogTitle>
-            </DialogHeader>
-            <DialogPanel>
-              <TicketDetail
-                key={selected.id}
-                environmentId={environmentId}
-                ticket={selected}
-                canDispatch={
-                  mayDispatch &&
-                  access?.canDispatch === true &&
-                  access.agentId !== selected.assigneeId
-                }
-                canReview={canReviewTicket(access, selected)}
-                canApprove={access?.canApprove === true}
-              />
-            </DialogPanel>
-          </DialogPopup>
-        </Dialog>
+              </SheetTitle>
+            </SheetHeader>
+            <div className={styles.ticketSheetBody}>
+              {selected ? (
+                <TicketDetail
+                  key={selected.id}
+                  environmentId={environmentId}
+                  ticket={selected}
+                  canDispatch={
+                    mayDispatch &&
+                    access?.canDispatch === true &&
+                    access.agentId !== selected.assigneeId
+                  }
+                  canReview={canReviewTicket(access, selected)}
+                  canApprove={access?.canApprove === true}
+                />
+              ) : ticketsResult.waiting ? (
+                <p className={styles.notice} role="status">
+                  <T>Loading tickets…</T>
+                </p>
+              ) : (
+                <p className={styles.notice}>
+                  <T>Ticket not found in this environment.</T>
+                </p>
+              )}
+            </div>
+          </SheetPopup>
+        </Sheet>
       ) : null}
       {creating ? (
         <TicketEditor
@@ -348,9 +531,10 @@ function CollaborationViews({
               (agent.primaryRole === "worker" || agent.secondaryRoles.includes("worker")),
           )}
           showRequester={access?.agentId === null}
-          close={() => {
-            setSelectedId(creating);
+          close={() => setCreating(null)}
+          onCreated={() => {
             setCreating(null);
+            openTicket(creating);
           }}
         />
       ) : null}
@@ -389,7 +573,8 @@ export function CollaborationWorkspace({
             items={available.map(({ environmentId, label }) => ({ value: environmentId, label }))}
             value={selected?.environmentId ?? null}
             onValueChange={(env) => {
-              if (env) updateSearch({ env });
+              if (env && env !== selected?.environmentId)
+                updateSearch({ env, agent: undefined, lane: undefined, ticket: undefined });
             }}
           >
             <SelectTrigger aria-label={gt`Environment`}>
@@ -414,7 +599,7 @@ export function CollaborationWorkspace({
             updateSearch={updateSearch}
           />
         ) : (
-          <p className={styles.panel}>
+          <p className={styles.notice}>
             <T>Connect an environment to view collaboration.</T>
           </p>
         )}

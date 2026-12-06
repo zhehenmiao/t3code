@@ -1,7 +1,44 @@
 import type { A2aTicket, A2aTicketStatus, RegisteredAgent } from "@t3tools/contracts";
 
 export const lanes = ["draft", "active", "attention", "review", "done"] as const;
-type Lane = (typeof lanes)[number];
+export type Lane = (typeof lanes)[number];
+
+export type TicketBoard = Record<Lane, Array<{ ticket: A2aTicket; enteredAt: string }>>;
+
+export function filterTicketBoard(
+  board: TicketBoard,
+  query: string,
+  agentId?: string,
+): TicketBoard {
+  const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  if (terms.length === 0 && !agentId) return board;
+
+  function matches({ ticket }: TicketBoard[Lane][number]) {
+    if (agentId && ticket.assigneeId !== agentId) return false;
+    const text = [ticket.title, ticket.id, ticket.assigneeName, ticket.repository, ...ticket.files]
+      .join("\n")
+      .toLowerCase();
+    return terms.every((term) => text.includes(term));
+  }
+
+  return {
+    draft: board.draft.filter(matches),
+    active: board.active.filter(matches),
+    attention: board.attention.filter(matches),
+    review: board.review.filter(matches),
+    done: board.done.filter(matches),
+  };
+}
+
+export function getAgentPresence(
+  current: A2aTicket | undefined,
+  registeredTicketId: string | null,
+  ticketsLoaded: boolean,
+) {
+  if (current?.status === "needs-materials") return "needs-materials" as const;
+  if (current || (!ticketsLoaded && registeredTicketId)) return "working" as const;
+  return "idle" as const;
+}
 
 const laneByStatus: Record<A2aTicketStatus, Lane> = {
   draft: "draft",
@@ -53,7 +90,7 @@ export function projectCollaboration(
   tickets: readonly A2aTicket[],
   agents: readonly RegisteredAgent[],
 ) {
-  const board: Record<Lane, Array<{ ticket: A2aTicket; enteredAt: string }>> = {
+  const board: TicketBoard = {
     draft: [],
     active: [],
     attention: [],
@@ -67,9 +104,13 @@ export function projectCollaboration(
 
   for (const ticket of tickets) {
     const current = ticket.history.at(-1);
-    board[laneByStatus[ticket.status]].push({
+    const blockedReview = ticket.status === "review" && ticket.acceptance?.kind === "conflict";
+    board[blockedReview ? "attention" : laneByStatus[ticket.status]].push({
       ticket,
-      enteredAt: current?.at ?? ticket.createdAt,
+      enteredAt: blockedReview
+        ? (ticket.reviewHistory?.findLast(({ kind }) => kind === "conflict")?.at ??
+          ticket.updatedAt)
+        : (current?.at ?? ticket.createdAt),
     });
     if (["submitted", "working", "needs-materials"].includes(ticket.status)) {
       active.set(ticket.assigneeId, ticket);

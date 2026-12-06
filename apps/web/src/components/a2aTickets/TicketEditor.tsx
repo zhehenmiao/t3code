@@ -69,12 +69,14 @@ export function TicketEditor({
   showRequester,
   id,
   close,
+  onCreated = close,
 }: {
   environmentId: EnvironmentId;
   agents: ReadonlyArray<RegisteredAgent>;
   showRequester: boolean;
   id: string;
   close: () => void;
+  onCreated?: () => void;
 }) {
   const gt = useGT();
   const create = useAtomCommand(createTicket);
@@ -141,7 +143,7 @@ export function TicketEditor({
     setError(null);
     const result = await create({ environmentId, input });
     setBusy(false);
-    if (result._tag === "Success") close();
+    if (result._tag === "Success") onCreated();
     else setError(gt`Could not create the ticket. Check the repository, ACP provider, and paths.`);
   }
 

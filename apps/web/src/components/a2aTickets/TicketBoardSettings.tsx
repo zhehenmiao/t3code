@@ -130,6 +130,32 @@ export function TicketDetail({
         </div>
         <TicketStatus status={ticket.status} />
       </div>
+      <div className="flex flex-wrap gap-2">
+        {canReview && ticket.status === "review" ? (
+          <Button size="sm" onClick={() => setReviewOpen(true)}>
+            <T>Review delivery</T>
+          </Button>
+        ) : null}
+        {canDispatch && ticket.status === "draft" ? (
+          <Button size="sm" onClick={() => void submit()} disabled={busy}>
+            <T>Dispatch ticket</T>
+          </Button>
+        ) : null}
+        {ticket.threadId ? (
+          <Button
+            size="sm"
+            variant="outline"
+            render={
+              <Link
+                to="/$environmentId/$threadId"
+                params={{ environmentId, threadId: ticket.threadId }}
+              />
+            }
+          >
+            <T>Open ACP thread</T>
+          </Button>
+        ) : null}
+      </div>
       <p className="wrap-anywhere whitespace-pre-wrap text-sm">{ticket.description}</p>
       <dl className="grid gap-3 border-t border-border/50 pt-4 sm:grid-cols-2">
         <Fact label={<T>Requested by</T>}>{ticket.requestedBy}</Fact>
@@ -188,32 +214,6 @@ export function TicketDetail({
           <code className="wrap-anywhere text-xs">{ticket.acceptance.commit}</code>
         </div>
       ) : null}
-      <div className="flex flex-wrap gap-2">
-        {canReview && ticket.status === "review" ? (
-          <Button size="sm" onClick={() => setReviewOpen(true)}>
-            <T>Review delivery</T>
-          </Button>
-        ) : null}
-        {canDispatch && ticket.status === "draft" ? (
-          <Button size="sm" onClick={() => void submit()} disabled={busy}>
-            <T>Dispatch ticket</T>
-          </Button>
-        ) : null}
-        {ticket.threadId ? (
-          <Button
-            size="sm"
-            variant="outline"
-            render={
-              <Link
-                to="/$environmentId/$threadId"
-                params={{ environmentId, threadId: ticket.threadId }}
-              />
-            }
-          >
-            <T>Open ACP thread</T>
-          </Button>
-        ) : null}
-      </div>
       {reviewOpen && canReview && ticket.status === "review" ? (
         <TicketAcceptance
           ticket={ticket}
