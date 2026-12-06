@@ -1,9 +1,22 @@
 import { assert, it } from "@effect/vitest";
-import { ProjectId, ProviderInstanceId, ThreadId, type A2aTicket } from "@t3tools/contracts";
+import {
+  AuthAccessWriteScope,
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+  AuthSessionId,
+  AuthSourceControlWriteScope,
+  ProjectId,
+  ProviderInstanceId,
+  ThreadId,
+  type A2aTicket,
+  type AuthClientSession,
+} from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
+import * as DateTime from "effect/DateTime";
 import * as Layer from "effect/Layer";
 import * as AgentRegistry from "../agentRegistry/AgentRegistry.ts";
+import { authorizeReview } from "./TicketAuthorization.ts";
 import * as Store from "./TicketStore.ts";
 
 const at = "2026-12-05T00:00:00.000Z";
@@ -12,6 +25,88 @@ const agy = "6c2d90a5-6af4-42fe-af31-6f69755a9373";
 const testLayer = Store.layer.pipe(
   Layer.provideMerge(AgentRegistry.layer),
   Layer.provide(NodeSqliteClient.layer({ filename: ":memory:" })),
+);
+
+it.effect("enforces role separation with authenticated session bindings", () =>
+  Effect.gen(function* () {
+    const registry = yield* AgentRegistry.AgentRegistry;
+    const worker: AuthClientSession = {
+      sessionId: AuthSessionId.make("worker-session"),
+      subject: "Owner label copied by the paired client",
+      scopes: [AuthOrchestrationReadScope],
+      method: "bearer-access-token",
+      client: { deviceType: "unknown" },
+      issuedAt: DateTime.makeUnsafe(at),
+      expiresAt: DateTime.makeUnsafe("2026-12-06T00:00:00.000Z"),
+      lastConnectedAt: null,
+      connected: false,
+      current: false,
+    };
+    const reviewer = { ...worker, sessionId: AuthSessionId.make("reviewer-session") };
+    const owner = {
+      ...worker,
+      sessionId: AuthSessionId.make("owner-session"),
+      scopes: [
+        AuthAccessWriteScope,
+        AuthOrchestrationReadScope,
+        AuthOrchestrationOperateScope,
+        AuthSourceControlWriteScope,
+      ],
+    };
+    const ticket = draft(6, codex, "README.md");
+    yield* registry.register({ id: codex, name: "Codex", kind: "codex", skills: [] });
+    yield* registry.register({ id: agy, name: "Verifier", kind: "other", skills: [] });
+    assert.equal((yield* registry.get(codex))?.primaryRole, "worker");
+    assert.isFalse((yield* registry.actor(worker)).canReview);
+    const workerRoles = {
+      id: codex,
+      primaryRole: "worker",
+      secondaryRoles: ["verifier"],
+      sessionId: worker.sessionId,
+    } as const;
+    yield* registry.assign(workerRoles, [worker]);
+    const reviewerRoles = {
+      id: agy,
+      primaryRole: "verifier",
+      secondaryRoles: ["orchestrator"],
+      sessionId: reviewer.sessionId,
+    } as const;
+    yield* registry.assign(reviewerRoles, [reviewer]);
+    assert.equal(
+      (yield* Effect.flip(
+        registry.assign({ ...reviewerRoles, sessionId: worker.sessionId }, [worker]),
+      )).reason,
+      "session-assigned",
+    );
+    assert.equal(
+      (yield* Effect.flip(
+        registry.assign({ ...reviewerRoles, sessionId: owner.sessionId }, [owner]),
+      )).reason,
+      "session",
+    );
+    const workerActor = yield* registry.actor(worker);
+    const reviewerActor = yield* registry.actor(reviewer);
+    assert.equal(workerActor.name, "Codex");
+    assert.isFalse(workerActor.canDispatch);
+    for (const merge of [false, true]) {
+      assert.equal(
+        (yield* Effect.flip(authorizeReview(workerActor, ticket, merge))).reason,
+        "self-review",
+      );
+      yield* authorizeReview(reviewerActor, ticket, merge);
+      assert.equal(
+        (yield* Effect.flip(
+          authorizeReview(reviewerActor, { ...ticket, dispatchedByAgentId: agy }, merge),
+        )).reason,
+        "own-dispatch",
+      );
+      yield* authorizeReview(yield* registry.actor(owner), ticket, merge);
+    }
+    assert.isTrue(reviewerActor.canDispatch);
+    assert.isFalse(yield* registry.reserve(agy, ticket.id));
+    yield* registry.remove(codex);
+    assert.isFalse((yield* registry.actor(worker)).canReview);
+  }).pipe(Effect.provide(testLayer)),
 );
 
 function draft(suffix: number, agentId: string, file: string): A2aTicket {

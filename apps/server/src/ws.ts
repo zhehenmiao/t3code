@@ -2,6 +2,7 @@ import {
   A2A_TICKET_METHODS,
   A2aTicketError,
   AGENT_REGISTRY_METHODS,
+  AgentRegistryError,
   AgentToolsListError,
   GitCommandError,
   OrchestrationDispatchCommandError,
@@ -2099,18 +2100,26 @@ export const layerWsRpc = (
       const handlers = ServerWsRpcGroup.of({
         [A2A_TICKET_METHODS.list]: () => ticketBoard?.list() ?? ticketBoardUnavailable,
         [A2A_TICKET_METHODS.preview]: ({ id }) =>
-          ticketBoard?.preview(id) ?? ticketBoardUnavailable,
+          ticketBoard?.preview(id, currentSession) ?? ticketBoardUnavailable,
         [A2A_TICKET_METHODS.approve]: (input) =>
-          ticketBoard?.approve(input) ?? ticketBoardUnavailable,
+          ticketBoard?.approve(input, currentSession) ?? ticketBoardUnavailable,
         [A2A_TICKET_METHODS.reject]: (input) =>
-          ticketBoard?.reject(input) ?? ticketBoardUnavailable,
+          ticketBoard?.reject(input, currentSession) ?? ticketBoardUnavailable,
         [A2A_TICKET_METHODS.create]: (input) =>
-          ticketBoard?.create(input, currentSession.subject) ?? ticketBoardUnavailable,
+          ticketBoard?.create(input, currentSession) ?? ticketBoardUnavailable,
         [A2A_TICKET_METHODS.dispatch]: ({ id }) =>
-          ticketBoard?.dispatch(id) ?? ticketBoardUnavailable,
+          ticketBoard?.dispatch(id, currentSession) ?? ticketBoardUnavailable,
         [AGENT_REGISTRY_METHODS.list]: () => agentRegistry.list(),
         [AGENT_REGISTRY_METHODS.register]: (input) => agentRegistry.register(input),
         [AGENT_REGISTRY_METHODS.remove]: ({ id }) => agentRegistry.remove(id),
+        [AGENT_REGISTRY_METHODS.access]: () => agentRegistry.actor(currentSession),
+        [AGENT_REGISTRY_METHODS.assign]: (input) =>
+          input.sessionId === undefined
+            ? agentRegistry.assign(input, [])
+            : serverAuth.listClientSessions(currentSessionId).pipe(
+                Effect.mapError(() => new AgentRegistryError({ reason: "session" })),
+                Effect.flatMap((sessions) => agentRegistry.assign(input, sessions)),
+              ),
         [WS_METHODS.issuesList]: (input) => issues.list(input),
         [WS_METHODS.issuesDetail]: (input) => issues.detail(input),
         [WS_METHODS.issuesComments]: (input) => issues.comments(input),

@@ -21,12 +21,13 @@ import { A2A_TICKET_METHODS } from "./a2aTickets.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
-  [A2A_TICKET_METHODS.create]: AuthOrchestrationOperateScope,
-  [A2A_TICKET_METHODS.dispatch]: AuthOrchestrationOperateScope,
-  [A2A_TICKET_METHODS.approve]: AuthSourceControlWriteScope,
-  [A2A_TICKET_METHODS.reject]: AuthOrchestrationOperateScope,
-  [AGENT_REGISTRY_METHODS.register]: AuthSettingsWriteScope,
-  [AGENT_REGISTRY_METHODS.remove]: AuthSettingsWriteScope,
+  [A2A_TICKET_METHODS.create]: AuthOrchestrationReadScope,
+  [A2A_TICKET_METHODS.dispatch]: AuthOrchestrationReadScope,
+  [A2A_TICKET_METHODS.approve]: AuthOrchestrationReadScope,
+  [A2A_TICKET_METHODS.reject]: AuthOrchestrationReadScope,
+  [AGENT_REGISTRY_METHODS.register]: AuthAccessWriteScope,
+  [AGENT_REGISTRY_METHODS.remove]: AuthAccessWriteScope,
+  [AGENT_REGISTRY_METHODS.assign]: AuthAccessWriteScope,
   [WS_METHODS.providerAuthRemoveMethod]: AuthProvidersManageScope,
   // An MCP sign-in stores a credential for the agent, as an account sign-in does.
   [WS_METHODS.providerMcpSignInStart]: AuthProvidersManageScope,

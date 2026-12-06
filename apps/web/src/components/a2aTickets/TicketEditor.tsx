@@ -66,11 +66,13 @@ const isTicket = Schema.is(A2aTicketCreate);
 export function TicketEditor({
   environmentId,
   agents,
+  showRequester,
   id,
   close,
 }: {
   environmentId: EnvironmentId;
   agents: ReadonlyArray<RegisteredAgent>;
+  showRequester: boolean;
   id: string;
   close: () => void;
 }) {
@@ -114,7 +116,7 @@ export function TicketEditor({
       projectId: selectedProject.id,
       assigneeId: selectedAgent.id,
       title: title.trim(),
-      requestedBy: requester.trim(),
+      ...(showRequester && requester.trim() ? { requestedBy: requester.trim() } : {}),
       description: description.trim(),
       baseBranch: base.trim(),
       files: [
@@ -240,19 +242,20 @@ export function TicketEditor({
                 disabled={busy}
                 items={models.map(({ slug, name }) => ({ value: slug, label: name }))}
               />
-              <div className="space-y-2">
-                <Label htmlFor={`${idPrefix}-requester`}>
-                  <T>Requested by</T>
-                </Label>
-                <Input
-                  id={`${idPrefix}-requester`}
-                  value={requester}
-                  maxLength={80}
-                  required
-                  disabled={busy}
-                  onChange={(event) => setRequester(event.currentTarget.value)}
-                />
-              </div>
+              {showRequester ? (
+                <div className="space-y-2">
+                  <Label htmlFor={`${idPrefix}-requester`}>
+                    <T>Requested by</T>
+                  </Label>
+                  <Input
+                    id={`${idPrefix}-requester`}
+                    value={requester}
+                    maxLength={80}
+                    disabled={busy}
+                    onChange={(event) => setRequester(event.currentTarget.value)}
+                  />
+                </div>
+              ) : null}
             </div>
             <div className="space-y-2">
               <Label htmlFor={`${idPrefix}-files`}>

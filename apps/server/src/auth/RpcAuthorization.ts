@@ -49,6 +49,7 @@ export const RPC_REQUIRED_SCOPES = {
   [A2A_TICKET_METHODS.list]: AuthOrchestrationReadScope,
   [A2A_TICKET_METHODS.preview]: AuthOrchestrationReadScope,
   [AGENT_REGISTRY_METHODS.list]: AuthOrchestrationReadScope,
+  [AGENT_REGISTRY_METHODS.access]: AuthOrchestrationReadScope,
   [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: AuthOrchestrationOperateScope,
   [ORCHESTRATION_V2_WS_METHODS.getWorkflowScript]: AuthOrchestrationReadScope,
   [ORCHESTRATION_V2_WS_METHODS.getNativeChildWork]: AuthOrchestrationReadScope,

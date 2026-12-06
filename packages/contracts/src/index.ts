@@ -18,9 +18,13 @@ export {
 } from "./a2aTickets.ts";
 export {
   AGENT_REGISTRY_METHODS,
+  A2aAccess,
   AgentRegistration,
   AgentRegistryError,
   AgentRegistryKind,
+  AgentRole,
+  AgentRoleAssignment,
+  isA2aAgentSession,
   RegisteredAgent,
 } from "./agentRegistry.ts";
 export * from "./auth.ts";

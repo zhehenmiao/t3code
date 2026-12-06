@@ -19,6 +19,7 @@ import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Semaphore from "effect/Semaphore";
 import * as AgentRegistry from "../agentRegistry/AgentRegistry.ts";
+import type { AuthenticatedSession } from "../auth/EnvironmentAuth.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as EffectOutbox from "../orchestration-v2/EffectOutbox.ts";
 import { latestRestartContinuation } from "../orchestration-v2/RestartBackgroundNote.ts";
@@ -30,6 +31,7 @@ import * as Startup from "../serverRuntimeStartup.ts";
 import * as Git from "../vcs/GitVcsDriver.ts";
 import * as Store from "./TicketStore.ts";
 import * as ReviewGit from "./TicketReviewGit.ts";
+import { authorizeReview } from "./TicketAuthorization.ts";
 
 export class TicketBoard extends Context.Service<
   TicketBoard,
@@ -37,12 +39,24 @@ export class TicketBoard extends Context.Service<
     readonly list: () => Effect.Effect<ReadonlyArray<A2aTicket>, A2aTicketError>;
     readonly create: (
       input: A2aTicketCreate,
-      requestedBy: string,
+      session: AuthenticatedSession,
     ) => Effect.Effect<void, A2aTicketError>;
-    readonly dispatch: (id: string) => Effect.Effect<void, A2aTicketError>;
-    readonly preview: (id: string) => Effect.Effect<A2aTicketPreview, A2aTicketError>;
-    readonly approve: (input: A2aTicketApprove) => Effect.Effect<A2aTicketReview, A2aTicketError>;
-    readonly reject: (input: A2aTicketReject) => Effect.Effect<void, A2aTicketError>;
+    readonly dispatch: (
+      id: string,
+      session: AuthenticatedSession,
+    ) => Effect.Effect<void, A2aTicketError>;
+    readonly preview: (
+      id: string,
+      session: AuthenticatedSession,
+    ) => Effect.Effect<A2aTicketPreview, A2aTicketError>;
+    readonly approve: (
+      input: A2aTicketApprove,
+      session: AuthenticatedSession,
+    ) => Effect.Effect<A2aTicketReview, A2aTicketError>;
+    readonly reject: (
+      input: A2aTicketReject,
+      session: AuthenticatedSession,
+    ) => Effect.Effect<void, A2aTicketError>;
   }
 >()("t3/a2aTickets/TicketBoard") {}
 
@@ -86,12 +100,19 @@ const make = Effect.gen(function* () {
   const gitReview = yield* ReviewGit.make;
   const reviewLock = yield* Semaphore.make(1);
 
-  const reviewable = Effect.fn("TicketBoard.reviewable")(function* (id: string) {
+  const loadTicket = Effect.fn("TicketBoard.loadTicket")(function* (id: string) {
     const ticket = yield* store.get(id);
-    if (ticket?.status !== "review" || ticket.delivery === null)
+    if (!ticket) return yield* new A2aTicketError({ reason: "state" });
+    return ticket;
+  });
+  const reviewable = Effect.fn("TicketBoard.reviewable")(function* (ticket: A2aTicket) {
+    if (ticket.status !== "review" || ticket.delivery === null)
       return yield* new A2aTicketError({ reason: "state" });
     return { ...ticket, delivery: ticket.delivery };
   });
+  const actorFor = Effect.fn("TicketBoard.actorFor")((session: AuthenticatedSession) =>
+    registry.actor(session).pipe(Effect.mapError(() => new A2aTicketError({ reason: "storage" }))),
+  );
 
   const gitRead = Effect.fn("TicketBoard.gitRead")((cwd: string, args: ReadonlyArray<string>) =>
     git.execute({
@@ -323,21 +344,24 @@ const make = Effect.gen(function* () {
 
   return TicketBoard.of({
     list: store.list,
-    preview: Effect.fn("TicketBoard.preview")(function* (id) {
-      return yield* gitReview.preview(yield* reviewable(id));
+    preview: Effect.fn("TicketBoard.preview")(function* (id, session) {
+      const ticket = yield* loadTicket(id);
+      yield* authorizeReview(yield* actorFor(session), ticket, false);
+      return yield* gitReview.preview(yield* reviewable(ticket));
     }),
-    approve: Effect.fn("TicketBoard.approve")((input) =>
+    approve: Effect.fn("TicketBoard.approve")((input, session) =>
       reviewLock.withPermit(
         Effect.gen(function* () {
-          const existing = yield* store.get(input.id);
+          const existing = yield* loadTicket(input.id);
+          yield* authorizeReview(yield* actorFor(session), existing, true);
           if (
-            existing?.status === "completed" &&
+            existing.status === "completed" &&
             existing.delivery?.commit === input.deliveryCommit &&
             existing.acceptance?.kind === "approved"
           ) {
             return existing.acceptance;
           }
-          const ticket = yield* reviewable(input.id);
+          const ticket = yield* reviewable(existing);
           const result = yield* gitReview.approve(ticket, input);
           yield* updateStatus(ticket, result.kind === "approved" ? "completed" : "review", {
             acceptance: result,
@@ -346,17 +370,34 @@ const make = Effect.gen(function* () {
         }),
       ),
     ),
-    reject: Effect.fn("TicketBoard.reject")((input) =>
+    reject: Effect.fn("TicketBoard.reject")((input, session) =>
       reviewLock.withPermit(
         Effect.gen(function* () {
+          yield* authorizeReview(yield* actorFor(session), yield* loadTicket(input.id), false);
           yield* store.rework(input, yield* now);
         }),
       ),
     ),
-    dispatch: Effect.fn("TicketBoard.dispatch")(function* (id) {
-      yield* store.submit(id, yield* now);
+    dispatch: Effect.fn("TicketBoard.dispatch")(function* (id, session) {
+      const actor = yield* actorFor(session);
+      const ticket = yield* loadTicket(id);
+      if (!actor.canDispatch || actor.agentId === ticket.assigneeId) {
+        return yield* new A2aTicketError({ reason: "forbidden" });
+      }
+      yield* store.submit(id, yield* now, actor.agentId ?? undefined);
     }),
-    create: Effect.fn("TicketBoard.create")(function* (input, requestedBy) {
+    create: Effect.fn("TicketBoard.create")(function* (input, session) {
+      const actor = yield* actorFor(session);
+      if (!actor.canDispatch || actor.agentId === input.assigneeId) {
+        return yield* new A2aTicketError({ reason: "forbidden" });
+      }
+      const agent = yield* registry
+        .get(input.assigneeId)
+        .pipe(Effect.mapError(() => new A2aTicketError({ reason: "storage" })));
+      if (!agent) return yield* new A2aTicketError({ reason: "agent" });
+      if (agent.primaryRole !== "worker" && !agent.secondaryRoles.includes("worker")) {
+        return yield* new A2aTicketError({ reason: "assignee-role" });
+      }
       if (!validBranch(input.baseBranch)) return yield* new A2aTicketError({ reason: "branch" });
       if (input.files.some((file) => !validFile(file)))
         return yield* new A2aTicketError({ reason: "files" });
@@ -375,12 +416,6 @@ const make = Effect.gen(function* () {
       ]).pipe(Effect.mapError(() => new A2aTicketError({ reason: "project" })))).stdout.trim();
       if (repository.length === 0 || key.length === 0)
         return yield* new A2aTicketError({ reason: "project" });
-      const agent = (yield* registry
-        .list()
-        .pipe(Effect.mapError(() => new A2aTicketError({ reason: "storage" })))).find(
-        (entry) => entry.id === input.assigneeId,
-      );
-      if (agent === undefined) return yield* new A2aTicketError({ reason: "agent" });
       const provider = (yield* providers.getProviders).find(
         (entry) => entry.instanceId === input.modelSelection.instanceId,
       );
@@ -397,7 +432,8 @@ const make = Effect.gen(function* () {
         ticket: {
           ...input,
           files: [...new Set(input.files)],
-          requestedBy: input.requestedBy ?? requestedBy,
+          requestedBy: actor.agentId === null ? (input.requestedBy ?? actor.name) : actor.name,
+          ...(actor.agentId === null ? {} : { createdByAgentId: actor.agentId }),
           assigneeName: agent.name,
           providerName: provider.displayName ?? provider.instanceId,
           repository,

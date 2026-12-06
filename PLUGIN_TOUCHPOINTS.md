@@ -86,3 +86,28 @@
 | `apps/web/src/i18n/translations/zh.json`              | 21246–21272 | 增加验收界面的中文文案。                   |
 
 通过验收前会重新核对预览关联的提交，先在 Git 对象库计算合并，再向默认分支发起普通推送。冲突会记在待验收工单上，供远程客户端重新打开时查看。驳回会保留工作树和 ACP 会话，用原工单身份续派返工。阶段 1 的 `apps/server/src/agentRegistry/AgentRegistry.ts` 增加完成计数接口，与工单关单一起提交到环境数据库。
+
+## 补充 · 角色权限
+
+| 文件                                                  | 行号                                       | 改动目的                                                                         |
+| ----------------------------------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------- |
+| `packages/contracts/src/index.ts`                     | 21、25–27                                  | 公开角色、会话权限与角色指派契约。                                               |
+| `packages/contracts/src/clientRpcPermissions.ts`      | 24–30                                      | 名片管理沿用访问管理权限。工单接受只读配对的会话，操作权限由工单服务按角色判定。 |
+| `apps/server/src/auth/RpcAuthorization.ts`            | 52                                         | 允许有编排读取权限的会话查询自身协作权限。                                       |
+| `apps/server/src/observability/RpcInstrumentation.ts` | 30–31                                      | 登记角色指派和协作权限查询。                                                     |
+| `apps/server/src/ws.ts`                               | 5、2103、2105、2107、2109、2111、2115–2122 | 将已认证的会话传给工单服务，并由环境认证服务核对可绑定会话。                     |
+| `apps/web/src/i18n/translations/de.json`              | 22915–22928                                | 登记角色界面的本地化键。                                                         |
+| `apps/web/src/i18n/translations/en.json`              | 22555–22568                                | 登记角色界面的英文源文案。                                                       |
+| `apps/web/src/i18n/translations/es.json`              | 22847–22860                                | 登记角色界面的本地化键。                                                         |
+| `apps/web/src/i18n/translations/fr.json`              | 22958–22971                                | 登记角色界面的本地化键。                                                         |
+| `apps/web/src/i18n/translations/ja.json`              | 21803–21816                                | 登记角色界面的本地化键。                                                         |
+| `apps/web/src/i18n/translations/ko.json`              | 21646–21659                                | 登记角色界面的本地化键。                                                         |
+| `apps/web/src/i18n/translations/pl.json`              | 24482–24495                                | 登记角色界面的本地化键。                                                         |
+| `apps/web/src/i18n/translations/pt-BR.json`           | 22863–22876                                | 登记角色界面的本地化键。                                                         |
+| `apps/web/src/i18n/translations/ru.json`              | 24320–24333                                | 登记角色界面的本地化键。                                                         |
+| `apps/web/src/i18n/translations/sv.json`              | 22700–22713                                | 登记角色界面的本地化键。                                                         |
+| `apps/web/src/i18n/translations/zh.json`              | 21272–21285                                | 增加角色界面的中文文案。                                                         |
+
+总负责人从持有访问管理权限的已认证 T3 会话进入。为 Agent 配对时只授予编排读取权限，再在名片的「编辑角色」绑定该会话。该会话通过工单接口取得卡片对应的派单或验收权限。撤销会话沿用 T3 的「共享与访问」。旧名片默认主角色为执行，既有工单无需回填才能由总负责人验收。
+
+服务端在执行 Git 或写入工单状态前，核对已认证的 Agent 身份和工单中的派单、接单身份。总负责人保留原环境范围校验。此处只约束协作工单操作，仓库自身的推送权限仍由 Git 远端管理。角色改变不修改 ACP 会话的认证实现。

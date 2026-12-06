@@ -12,6 +12,22 @@ export const registeredAgents = createEnvironmentRpcQueryAtomFamily(connectionAt
   refreshIntervalMs: 15_000,
 });
 
+export const collaborationAccess = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: "agent-registry:access",
+  tag: AGENT_REGISTRY_METHODS.access,
+  refreshIntervalMs: 5_000,
+});
+
+export const assignAgentRoles = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "agent-registry:assign",
+  tag: AGENT_REGISTRY_METHODS.assign,
+  onSuccess: ({ environmentId }, registry) =>
+    Effect.sync(() => {
+      registry.refresh(registeredAgents({ environmentId, input: {} }));
+      registry.refresh(collaborationAccess({ environmentId, input: {} }));
+    }),
+});
+
 export const registerAgent = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "agent-registry:register",
   tag: AGENT_REGISTRY_METHODS.register,

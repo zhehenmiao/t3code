@@ -20,7 +20,7 @@ export class TicketStore extends Context.Service<
     readonly active: () => TicketEffect<ReadonlyArray<TicketRow>>;
     readonly get: (id: string) => TicketEffect<A2aTicket | undefined>;
     readonly create: (row: TicketRow) => TicketEffect<void>;
-    readonly submit: (id: string, at: string) => TicketEffect<void>;
+    readonly submit: (id: string, at: string, dispatchedByAgentId?: string) => TicketEffect<void>;
     readonly rework: (input: A2aTicketReject, at: string) => TicketEffect<void>;
     readonly update: (before: A2aTicket, after: A2aTicket) => TicketEffect<void>;
   }
@@ -125,7 +125,7 @@ const make = Effect.gen(function* () {
         Effect.catch(storageFailure),
       ),
     ),
-    submit: Effect.fn("TicketStore.submit")((id, at) =>
+    submit: Effect.fn("TicketStore.submit")((id, at, dispatchedByAgentId) =>
       initialize.pipe(
         Effect.andThen(
           sql.withTransaction(
@@ -135,7 +135,13 @@ const make = Effect.gen(function* () {
               if (entry.ticket.status !== "draft") return;
               const { ticket } = entry;
               yield* reserve(entry);
-              const data = yield* encodeTicket(changeTicketStatus(ticket, "submitted", at));
+              const data = yield* encodeTicket(
+                changeTicketStatus(
+                  dispatchedByAgentId === undefined ? ticket : { ...ticket, dispatchedByAgentId },
+                  "submitted",
+                  at,
+                ),
+              );
               yield* sql`UPDATE t3_a2a_tickets SET status = 'submitted', data = ${data} WHERE id = ${id}`;
             }),
           ),

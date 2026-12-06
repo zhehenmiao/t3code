@@ -90,6 +90,8 @@ export const A2aTicket = Schema.Struct({
   ...A2aTicketCreate.fields,
   requestedBy: Schema.String,
   assigneeName: Schema.String,
+  createdByAgentId: Schema.optionalKey(AgentRegistration.fields.id),
+  dispatchedByAgentId: Schema.optionalKey(AgentRegistration.fields.id),
   providerName: Schema.String,
   repository: Schema.String,
   branch: Schema.String,
@@ -121,6 +123,10 @@ export class A2aTicketError extends Schema.TaggedError<A2aTicketError>()("A2aTic
     "state",
     "git",
     "stale-review",
+    "forbidden",
+    "self-review",
+    "own-dispatch",
+    "assignee-role",
   ]),
 }) {}
 

@@ -27,6 +27,8 @@ const RPC_AGGREGATES = {
   [AGENT_REGISTRY_METHODS.list]: "agentRegistry",
   [AGENT_REGISTRY_METHODS.register]: "agentRegistry",
   [AGENT_REGISTRY_METHODS.remove]: "agentRegistry",
+  [AGENT_REGISTRY_METHODS.access]: "agentRegistry",
+  [AGENT_REGISTRY_METHODS.assign]: "agentRegistry",
   [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: "orchestrationV2",
   [ORCHESTRATION_V2_WS_METHODS.getWorkflowScript]: "orchestration",
   [ORCHESTRATION_V2_WS_METHODS.getNativeChildWork]: "orchestration",

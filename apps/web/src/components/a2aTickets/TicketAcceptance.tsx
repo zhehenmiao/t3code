@@ -59,10 +59,12 @@ export function AcceptanceConflict({
 export function TicketAcceptance({
   ticket,
   environmentId,
+  mayApprove,
   close,
 }: {
   ticket: A2aTicket;
   environmentId: EnvironmentId;
+  mayApprove: boolean;
   close: () => void;
 }) {
   const gt = useGT();
@@ -237,7 +239,7 @@ export function TicketAcceptance({
               <T>Reject delivery</T>
             </Button>
           ) : null}
-          {canApprove && reason === null ? (
+          {mayApprove && canApprove && reason === null ? (
             <Button
               type="button"
               disabled={busy || !canMerge}

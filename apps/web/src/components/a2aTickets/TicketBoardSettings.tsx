@@ -14,7 +14,7 @@ import { PlusIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { randomUUID } from "~/lib/utils";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { registeredAgents } from "../agentRegistry/agentRegistryState";
+import { collaborationAccess, registeredAgents } from "../agentRegistry/agentRegistryState";
 import { SettingsGroup } from "../settings/SettingsGroup";
 import { SettingsPageContainer, SettingsSection } from "../settings/settingsLayout";
 import { Badge } from "../ui/badge";
@@ -63,10 +63,14 @@ function TicketDetail({
   environmentId,
   ticket,
   canDispatch,
+  canReview,
+  canApprove,
 }: {
   environmentId: EnvironmentId;
   ticket: A2aTicket;
   canDispatch: boolean;
+  canReview: boolean;
+  canApprove: boolean;
 }) {
   const gt = useGT();
   const dispatch = useAtomCommand(dispatchTicket);
@@ -168,7 +172,7 @@ function TicketDetail({
         </div>
       ) : null}
       <div className="flex flex-wrap gap-2">
-        {ticket.status === "review" ? (
+        {canReview && ticket.status === "review" ? (
           <Button size="sm" onClick={() => setReviewOpen(true)}>
             <T>Review delivery</T>
           </Button>
@@ -193,10 +197,11 @@ function TicketDetail({
           </Button>
         ) : null}
       </div>
-      {reviewOpen && ticket.status === "review" ? (
+      {reviewOpen && canReview && ticket.status === "review" ? (
         <TicketAcceptance
           ticket={ticket}
           environmentId={environmentId}
+          mayApprove={canApprove}
           close={() => setReviewOpen(false)}
         />
       ) : null}
@@ -210,11 +215,20 @@ export function TicketBoardSettings({ environmentId }: { environmentId: Environm
   const result = useAtomValue(ticketQuery(target));
   const agents = AsyncResult.getOrElse(useAtomValue(registeredAgents(target)), () => []);
   const tickets = AsyncResult.getOrElse(result, () => []);
-  const canCreate = useAtomValue(createTicket.permissionAtom(environmentId));
-  const canDispatch = useAtomValue(dispatchTicket.permissionAtom(environmentId));
+  const access = AsyncResult.getOrElse(useAtomValue(collaborationAccess(target)), () => null);
+  const mayCreate = useAtomValue(createTicket.permissionAtom(environmentId));
+  const mayDispatch = useAtomValue(dispatchTicket.permissionAtom(environmentId));
+  const canDispatch = access?.canDispatch === true;
   const [creating, setCreating] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = tickets.find((ticket) => ticket.id === selectedId) ?? tickets[0];
+  const actorId = access?.agentId ?? null;
+  const canReview =
+    access?.canReview === true &&
+    (actorId === null ||
+      (actorId !== selected?.assigneeId &&
+        actorId !== selected?.createdByAgentId &&
+        actorId !== selected?.dispatchedByAgentId));
   const assignments = tickets.filter((ticket) =>
     ["submitted", "working", "needs-materials"].includes(ticket.status),
   );
@@ -232,7 +246,7 @@ export function TicketBoardSettings({ environmentId }: { environmentId: Environm
         title={gt`Task board`}
         variant="plain"
         headerAction={
-          canCreate ? (
+          mayCreate && canDispatch ? (
             <Button size="sm" onClick={() => setCreating(`T3-${randomUUID()}`)}>
               <PlusIcon aria-hidden />
               <T>New ticket</T>
@@ -279,7 +293,9 @@ export function TicketBoardSettings({ environmentId }: { environmentId: Environm
               key={selected.id}
               environmentId={environmentId}
               ticket={selected}
-              canDispatch={canDispatch}
+              canDispatch={mayDispatch && canDispatch && actorId !== selected.assigneeId}
+              canReview={canReview}
+              canApprove={access?.canApprove === true}
             />
           </div>
         ) : null}
@@ -318,7 +334,12 @@ export function TicketBoardSettings({ environmentId }: { environmentId: Environm
         <TicketEditor
           id={creating}
           environmentId={environmentId}
-          agents={agents}
+          agents={agents.filter(
+            (agent) =>
+              agent.id !== actorId &&
+              (agent.primaryRole === "worker" || agent.secondaryRoles.includes("worker")),
+          )}
+          showRequester={actorId === null}
           close={() => {
             setSelectedId(creating);
             setCreating(null);

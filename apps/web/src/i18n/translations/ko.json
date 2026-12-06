@@ -21643,5 +21643,18 @@
   "438183bd7a40220c": "Request changes",
   "c847c6016d95d4f1": "Reject delivery",
   "955111a36b227da4": "Approve and merge",
-  "89852cf4644f31a8": "Merge commit"
+  "89852cf4644f31a8": "Merge commit",
+  "0ddcfe16b22df3e9": "Edit roles",
+  "126cbf095a74fc95": "Orchestrator",
+  "b725d5af5e6ac805": "Worker",
+  "c1fb7371a12d6774": "Verifier",
+  "a185720b917c65f1": "That session already represents another agent. Pair a new session.",
+  "3874b20877410876": "Could not save agent roles. Check the session and whether the agent is busy.",
+  "f0052bfd11def757": "Select a session (optional)",
+  "c5581c347651effc": "Agent roles",
+  "edb8acc36f56fce4": "Primary role",
+  "b6b38bf55de3b427": "Additional roles",
+  "e885e8120cdd9882": "Bind a paired session",
+  "8c798e93857cae3b": "Use a pairing with only Orchestration read access. Revoke a bound session in Sharing & access.",
+  "6c04463c23f72013": "Save roles"
 }

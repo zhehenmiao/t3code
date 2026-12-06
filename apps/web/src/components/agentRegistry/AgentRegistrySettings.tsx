@@ -28,11 +28,25 @@ import {
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { registerAgent, registeredAgents, removeAgent } from "./agentRegistryState";
+import { AgentRoleBadges, AgentRolesDialog } from "./AgentRolesDialog";
+import {
+  assignAgentRoles,
+  registerAgent,
+  registeredAgents,
+  removeAgent,
+} from "./agentRegistryState";
 
 const isRegistration = Schema.is(AgentRegistration);
 
-function AgentCard({ agent, onRemove }: { agent: RegisteredAgent; onRemove?: () => void }) {
+function AgentCard({
+  agent,
+  onRemove,
+  onEdit,
+}: {
+  agent: RegisteredAgent;
+  onRemove?: () => void;
+  onEdit?: () => void;
+}) {
   const gt = useGT();
   const kind = agent.kind === "other" ? gt`Other ACP agent` : agent.kind;
   const ticket = agent.activeTicketId;
@@ -51,6 +65,7 @@ function AgentCard({ agent, onRemove }: { agent: RegisteredAgent; onRemove?: () 
           {ticket === null ? <T>Idle</T> : <T>Busy</T>}
         </Badge>
       </div>
+      <AgentRoleBadges agent={agent} />
       {agent.skills.length > 0 ? (
         <ul className="flex flex-wrap gap-1.5" aria-label={gt`Skills`}>
           {agent.skills.map((skill) => (
@@ -75,11 +90,18 @@ function AgentCard({ agent, onRemove }: { agent: RegisteredAgent; onRemove?: () 
             Completed tickets <Var>{agent.completedCount}</Var>
           </T>
         </p>
-        {onRemove ? (
-          <Button type="button" variant="ghost" size="xs" onClick={onRemove}>
-            <T>Remove</T>
-          </Button>
-        ) : null}
+        <div className="flex flex-wrap gap-2">
+          {onEdit ? (
+            <Button type="button" variant="outline" size="xs" onClick={onEdit}>
+              <T>Edit roles</T>
+            </Button>
+          ) : null}
+          {onRemove ? (
+            <Button type="button" variant="ghost" size="xs" onClick={onRemove}>
+              <T>Remove</T>
+            </Button>
+          ) : null}
+        </div>
       </div>
     </li>
   );
@@ -293,8 +315,10 @@ export function AgentRegistrySettings({ environmentId }: { environmentId: Enviro
   const result = useAtomValue(registeredAgents({ environmentId, input: {} }));
   const canRegister = useAtomValue(registerAgent.permissionAtom(environmentId));
   const canRemove = useAtomValue(removeAgent.permissionAtom(environmentId));
+  const canAssign = useAtomValue(assignAgentRoles.permissionAtom(environmentId));
   const [registrationId, setRegistrationId] = useState<string | null>(null);
   const [removing, setRemoving] = useState<RegisteredAgent | null>(null);
+  const [editing, setEditing] = useState<RegisteredAgent | null>(null);
   const agents = AsyncResult.getOrElse(result, () => []);
 
   return (
@@ -335,6 +359,9 @@ export function AgentRegistrySettings({ environmentId }: { environmentId: Enviro
                 {...(canRemove && agent.activeTicketId === null
                   ? { onRemove: () => setRemoving(agent) }
                   : {})}
+                {...(canAssign && agent.activeTicketId === null
+                  ? { onEdit: () => setEditing(agent) }
+                  : {})}
               />
             ))}
           </ul>
@@ -352,6 +379,13 @@ export function AgentRegistrySettings({ environmentId }: { environmentId: Enviro
           environmentId={environmentId}
           agent={removing}
           close={() => setRemoving(null)}
+        />
+      )}
+      {editing === null ? null : (
+        <AgentRolesDialog
+          agent={editing}
+          environmentId={environmentId}
+          close={() => setEditing(null)}
         />
       )}
     </SettingsPageContainer>
