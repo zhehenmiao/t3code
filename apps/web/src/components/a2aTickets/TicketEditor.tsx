@@ -49,7 +49,7 @@ function TicketSelect<Value extends string>({
         <SelectTrigger id={id}>
           <SelectValue />
         </SelectTrigger>
-        <SelectPopup>
+        <SelectPopup data-collaboration-theme="">
           {items.map((item) => (
             <SelectItem key={item.value} value={item.value}>
               {item.label}
@@ -101,6 +101,10 @@ export function TicketEditor({
   const selectedAgent = agents.find((agent) => agent.id === agentId) ?? agents[0];
   const provider = providers.find((entry) => entry.instanceId === providerId) ?? providers[0];
   const models = provider?.models ?? [];
+  const modelNameCounts = new Map<string, number>();
+  for (const { name } of models) {
+    modelNameCounts.set(name, (modelNameCounts.get(name) ?? 0) + 1);
+  }
   const model = models.find((entry) => entry.slug === modelId) ?? models[0];
   const available =
     selectedProject !== undefined &&
@@ -240,7 +244,10 @@ export function TicketEditor({
                 value={model?.slug ?? null}
                 change={setModelId}
                 disabled={busy}
-                items={models.map(({ slug, name }) => ({ value: slug, label: name }))}
+                items={models.map(({ slug, name }) => ({
+                  value: slug,
+                  label: (modelNameCounts.get(name) ?? 0) > 1 ? `${name} (${slug})` : name,
+                }))}
               />
               {showRequester ? (
                 <div className="space-y-2">
@@ -293,11 +300,7 @@ export function TicketEditor({
           <DialogClose render={<Button type="button" variant="outline" disabled={busy} />}>
             <T>Cancel</T>
           </DialogClose>
-          <Button
-            type="submit"
-            form={`${idPrefix}-form`}
-            disabled={busy || !available || requester.trim().length === 0}
-          >
+          <Button type="submit" form={`${idPrefix}-form`} disabled={busy || !available}>
             <T>Create ticket</T>
           </Button>
         </DialogFooter>
