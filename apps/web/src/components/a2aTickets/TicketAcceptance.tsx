@@ -145,7 +145,7 @@ export function TicketAcceptance({
         if (!open && !busy) close();
       }}
     >
-      <DialogPopup className="sm:max-w-4xl">
+      <DialogPopup data-collaboration-theme="" className="sm:max-w-4xl">
         <DialogHeader>
           <DialogTitle>
             <T>Review delivery</T>

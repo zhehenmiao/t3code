@@ -1,3 +1,4 @@
+import styles from "../a2aTickets/collaboration.module.css";
 import { useAtomValue } from "@effect/atom-react";
 import {
   AgentRegistration,
@@ -10,7 +11,7 @@ import { AsyncResult } from "effect/reactivity";
 import { T, Var, useGT } from "gt-react";
 import { BotIcon, PlusIcon } from "lucide-react";
 import { useId, useState, type SubmitEvent } from "react";
-import { randomUUID } from "~/lib/utils";
+import { cn, randomUUID } from "~/lib/utils";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { SettingsPageContainer, SettingsSection } from "../settings/settingsLayout";
 import { Badge } from "../ui/badge";
@@ -52,7 +53,7 @@ function AgentCard({
   const ticket = agent.activeTicketId;
 
   return (
-    <li className="flex min-w-0 flex-col gap-4 rounded-xl border border-border/60 bg-card/40 p-4">
+    <li className={cn(styles.card, "flex flex-col gap-4 p-4")}>
       <div className="flex items-start gap-3">
         <div className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted text-icon-muted">
           <BotIcon aria-hidden className="size-4" />
@@ -61,7 +62,11 @@ function AgentCard({
           <h3 className="wrap-anywhere text-sm font-semibold">{agent.name}</h3>
           <p className="wrap-anywhere text-xs text-muted-foreground">{kind}</p>
         </div>
-        <Badge variant={ticket === null ? "success" : "warning"}>
+        <Badge
+          data-collaboration-status=""
+          data-status={ticket === null ? "idle" : "working"}
+          variant={ticket === null ? "success" : "warning"}
+        >
           {ticket === null ? <T>Idle</T> : <T>Busy</T>}
         </Badge>
       </div>
@@ -166,7 +171,7 @@ function AgentRegistrationDialog({
         if (!open && !busy) close();
       }}
     >
-      <DialogPopup>
+      <DialogPopup data-collaboration-theme="">
         <form onSubmit={(event) => void submit(event)}>
           <DialogHeader>
             <DialogTitle>
@@ -279,7 +284,7 @@ function RemoveAgentDialog({
         if (!open && !busy) close();
       }}
     >
-      <DialogPopup>
+      <DialogPopup data-collaboration-theme="">
         <DialogHeader>
           <DialogTitle>
             <T>Remove agent</T>
@@ -322,7 +327,7 @@ export function AgentRegistrySettings({ environmentId }: { environmentId: Enviro
   const agents = AsyncResult.getOrElse(result, () => []);
 
   return (
-    <SettingsPageContainer>
+    <SettingsPageContainer className={cn(styles.settings)}>
       <SettingsSection
         title={gt`Agent directory`}
         description={<T>Manage the agents registered for collaboration on this environment.</T>}

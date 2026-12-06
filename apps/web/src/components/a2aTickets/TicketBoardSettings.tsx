@@ -1,7 +1,9 @@
+import styles from "./collaboration.module.css";
 import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
 import {
   A2aTicketError,
+  type A2aAccess,
   type A2aTicket,
   type A2aTicketStatus,
   type EnvironmentId,
@@ -12,7 +14,7 @@ import { AsyncResult } from "effect/reactivity";
 import { T, useGT } from "gt-react";
 import { PlusIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { randomUUID } from "~/lib/utils";
+import { cn, randomUUID } from "~/lib/utils";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { collaborationAccess, registeredAgents } from "../agentRegistry/agentRegistryState";
 import { SettingsGroup } from "../settings/SettingsGroup";
@@ -25,7 +27,7 @@ import { createTicket, dispatchTicket, ticketQuery } from "./ticketState";
 
 const isTicketError = Schema.is(A2aTicketError);
 
-function Status({ status }: { status: A2aTicketStatus }) {
+export function TicketStatus({ status }: { status: A2aTicketStatus }) {
   const gt = useGT();
   const labels = {
     draft: gt`Awaiting dispatch`,
@@ -47,7 +49,22 @@ function Status({ status }: { status: A2aTicketStatus }) {
           : status === "working" || status === "submitted"
             ? "info"
             : "secondary";
-  return <Badge variant={variant}>{labels[status]}</Badge>;
+  return (
+    <Badge data-collaboration-status="" data-status={status} variant={variant}>
+      {labels[status]}
+    </Badge>
+  );
+}
+
+export function canReviewTicket(access: A2aAccess | null, ticket: A2aTicket | undefined) {
+  const actorId = access?.agentId ?? null;
+  return (
+    access?.canReview === true &&
+    (actorId === null ||
+      (actorId !== ticket?.assigneeId &&
+        actorId !== ticket?.createdByAgentId &&
+        actorId !== ticket?.dispatchedByAgentId))
+  );
 }
 
 function Fact({ label, children }: { label: ReactNode; children: ReactNode }) {
@@ -59,7 +76,7 @@ function Fact({ label, children }: { label: ReactNode; children: ReactNode }) {
   );
 }
 
-function TicketDetail({
+export function TicketDetail({
   environmentId,
   ticket,
   canDispatch,
@@ -105,13 +122,13 @@ function TicketDetail({
   }
 
   return (
-    <article className="space-y-4 rounded-xl border border-border/60 bg-card/40 p-4">
+    <article className={cn(styles.card, "space-y-4 p-4")}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="wrap-anywhere font-mono text-xs text-muted-foreground">{ticket.id}</p>
           <h3 className="wrap-anywhere text-base font-semibold">{ticket.title}</h3>
         </div>
-        <Status status={ticket.status} />
+        <TicketStatus status={ticket.status} />
       </div>
       <p className="wrap-anywhere whitespace-pre-wrap text-sm">{ticket.description}</p>
       <dl className="grid gap-3 border-t border-border/50 pt-4 sm:grid-cols-2">
@@ -143,7 +160,7 @@ function TicketDetail({
       >
         {ticket.history.map(({ at, status }) => (
           <li key={`${at}:${status}`}>
-            <Status status={status} />
+            <TicketStatus status={status} />
           </li>
         ))}
       </ol>
@@ -223,12 +240,7 @@ export function TicketBoardSettings({ environmentId }: { environmentId: Environm
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = tickets.find((ticket) => ticket.id === selectedId) ?? tickets[0];
   const actorId = access?.agentId ?? null;
-  const canReview =
-    access?.canReview === true &&
-    (actorId === null ||
-      (actorId !== selected?.assigneeId &&
-        actorId !== selected?.createdByAgentId &&
-        actorId !== selected?.dispatchedByAgentId));
+  const canReview = canReviewTicket(access, selected);
   const assignments = tickets.filter((ticket) =>
     ["submitted", "working", "needs-materials"].includes(ticket.status),
   );
@@ -241,7 +253,7 @@ export function TicketBoardSettings({ environmentId }: { environmentId: Environm
   }
 
   return (
-    <SettingsPageContainer>
+    <SettingsPageContainer className={cn(styles.settings)}>
       <SettingsSection
         title={gt`Task board`}
         variant="plain"
@@ -285,7 +297,7 @@ export function TicketBoardSettings({ environmentId }: { environmentId: Environm
                   >
                     {ticket.title}
                   </Button>
-                  <Status status={ticket.status} />
+                  <TicketStatus status={ticket.status} />
                 </div>
               ))}
             </SettingsGroup>
@@ -313,7 +325,7 @@ export function TicketBoardSettings({ environmentId }: { environmentId: Environm
                   <p className="text-sm font-medium">
                     {ticket.assigneeName} · {ticket.title}
                   </p>
-                  <Status status={ticket.status} />
+                  <TicketStatus status={ticket.status} />
                 </div>
                 <p className="wrap-anywhere text-xs text-muted-foreground">{ticket.repository}</p>
                 <p className="wrap-anywhere text-xs text-muted-foreground">

@@ -353,7 +353,8 @@ const make = Effect.gen(function* () {
       reviewLock.withPermit(
         Effect.gen(function* () {
           const existing = yield* loadTicket(input.id);
-          yield* authorizeReview(yield* actorFor(session), existing, true);
+          const actor = yield* actorFor(session);
+          yield* authorizeReview(actor, existing, true);
           if (
             existing.status === "completed" &&
             existing.delivery?.commit === input.deliveryCommit &&
@@ -365,6 +366,15 @@ const make = Effect.gen(function* () {
           const result = yield* gitReview.approve(ticket, input);
           yield* updateStatus(ticket, result.kind === "approved" ? "completed" : "review", {
             acceptance: result,
+            reviewHistory: [
+              ...(ticket.reviewHistory ?? []),
+              {
+                kind: result.kind,
+                reviewerName: actor.name,
+                ...(actor.agentId === null ? {} : { reviewerAgentId: actor.agentId }),
+                at: yield* now,
+              },
+            ],
           });
           return result;
         }),
@@ -373,8 +383,15 @@ const make = Effect.gen(function* () {
     reject: Effect.fn("TicketBoard.reject")((input, session) =>
       reviewLock.withPermit(
         Effect.gen(function* () {
-          yield* authorizeReview(yield* actorFor(session), yield* loadTicket(input.id), false);
-          yield* store.rework(input, yield* now);
+          const actor = yield* actorFor(session);
+          yield* authorizeReview(actor, yield* loadTicket(input.id), false);
+          const at = yield* now;
+          yield* store.rework(input, at, {
+            kind: "rejected",
+            reviewerName: actor.name,
+            ...(actor.agentId === null ? {} : { reviewerAgentId: actor.agentId }),
+            at,
+          });
         }),
       ),
     ),
@@ -384,7 +401,7 @@ const make = Effect.gen(function* () {
       if (!actor.canDispatch || actor.agentId === ticket.assigneeId) {
         return yield* new A2aTicketError({ reason: "forbidden" });
       }
-      yield* store.submit(id, yield* now, actor.agentId ?? undefined);
+      yield* store.submit(id, yield* now, actor);
     }),
     create: Effect.fn("TicketBoard.create")(function* (input, session) {
       const actor = yield* actorFor(session);

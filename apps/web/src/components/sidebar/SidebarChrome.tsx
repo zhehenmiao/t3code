@@ -1,4 +1,10 @@
-import { ArrowLeftIcon, ArrowRightIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  ChartNoAxesColumnIcon,
+  NetworkIcon,
+  SettingsIcon,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
@@ -200,6 +206,29 @@ function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
         {"Code"}
       </span>
     </span>
+  );
+}
+
+export function CollaborationNavigation() {
+  const { isMobile, setOpenMobile } = useSidebarMobile();
+  const active = useLocation({ select: ({ pathname }) => pathname === "/collaboration" });
+  return (
+    <SidebarMenu>
+      <SidebarMenuItem>
+        <SidebarMenuButton
+          render={<Link to="/collaboration" />}
+          isActive={active}
+          onClick={() => {
+            if (isMobile) setOpenMobile(false);
+          }}
+        >
+          <NetworkIcon aria-hidden />
+          <span>
+            <T>Collaboration</T>
+          </span>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+    </SidebarMenu>
   );
 }
 

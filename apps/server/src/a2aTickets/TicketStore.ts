@@ -1,4 +1,9 @@
-import { A2aTicket, A2aTicketError, type A2aTicketReject } from "@t3tools/contracts";
+import {
+  A2aTicket,
+  A2aTicketError,
+  type A2aReviewEvent,
+  type A2aTicketReject,
+} from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -12,6 +17,7 @@ const TicketRow = Schema.Struct({ ticket: TicketJson, repositoryKey: Schema.Stri
 type TicketRow = typeof TicketRow.Type;
 
 type TicketEffect<A> = Effect.Effect<A, A2aTicketError>;
+type Dispatcher = { name: string; agentId: string | null };
 
 export class TicketStore extends Context.Service<
   TicketStore,
@@ -20,8 +26,12 @@ export class TicketStore extends Context.Service<
     readonly active: () => TicketEffect<ReadonlyArray<TicketRow>>;
     readonly get: (id: string) => TicketEffect<A2aTicket | undefined>;
     readonly create: (row: TicketRow) => TicketEffect<void>;
-    readonly submit: (id: string, at: string, dispatchedByAgentId?: string) => TicketEffect<void>;
-    readonly rework: (input: A2aTicketReject, at: string) => TicketEffect<void>;
+    readonly submit: (id: string, at: string, dispatcher?: Dispatcher) => TicketEffect<void>;
+    readonly rework: (
+      input: A2aTicketReject,
+      at: string,
+      review?: A2aReviewEvent,
+    ) => TicketEffect<void>;
     readonly update: (before: A2aTicket, after: A2aTicket) => TicketEffect<void>;
   }
 >()("t3/a2aTickets/TicketStore") {}
@@ -125,7 +135,7 @@ const make = Effect.gen(function* () {
         Effect.catch(storageFailure),
       ),
     ),
-    submit: Effect.fn("TicketStore.submit")((id, at, dispatchedByAgentId) =>
+    submit: Effect.fn("TicketStore.submit")((id, at, dispatcher) =>
       initialize.pipe(
         Effect.andThen(
           sql.withTransaction(
@@ -137,7 +147,15 @@ const make = Effect.gen(function* () {
               yield* reserve(entry);
               const data = yield* encodeTicket(
                 changeTicketStatus(
-                  dispatchedByAgentId === undefined ? ticket : { ...ticket, dispatchedByAgentId },
+                  dispatcher === undefined
+                    ? ticket
+                    : {
+                        ...ticket,
+                        dispatcherName: dispatcher.name,
+                        ...(dispatcher.agentId === null
+                          ? {}
+                          : { dispatchedByAgentId: dispatcher.agentId }),
+                      },
                   "submitted",
                   at,
                 ),
@@ -153,7 +171,7 @@ const make = Effect.gen(function* () {
         }),
       ),
     ),
-    rework: Effect.fn("TicketStore.rework")((input, at) =>
+    rework: Effect.fn("TicketStore.rework")((input, at, review) =>
       initialize.pipe(
         Effect.andThen(
           sql.withTransaction(
@@ -183,6 +201,9 @@ const make = Effect.gen(function* () {
                   {
                     ...ticket,
                     delivery: null,
+                    ...(review === undefined
+                      ? {}
+                      : { reviewHistory: [...(ticket.reviewHistory ?? []), review] }),
                     acceptance: {
                       kind: "rejected",
                       reason: input.reason,

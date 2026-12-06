@@ -148,7 +148,7 @@ export function TicketEditor({
         if (!open && !busy) close();
       }}
     >
-      <DialogPopup>
+      <DialogPopup data-collaboration-theme="">
         <DialogHeader>
           <DialogTitle>
             <T>New ticket</T>

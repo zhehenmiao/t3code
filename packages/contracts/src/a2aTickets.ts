@@ -51,6 +51,14 @@ export const A2aTicketReview = Schema.Union([
 ]);
 export type A2aTicketReview = typeof A2aTicketReview.Type;
 
+export const A2aReviewEvent = Schema.Struct({
+  kind: Schema.Literals(["approved", "rejected", "conflict"]),
+  reviewerName: Schema.String,
+  reviewerAgentId: Schema.optionalKey(AgentRegistration.fields.id),
+  at: Schema.String,
+});
+export type A2aReviewEvent = typeof A2aReviewEvent.Type;
+
 export const A2aTicketPreview = Schema.Struct({
   targetBranch: Schema.String,
   targetCommit: Commit,
@@ -92,6 +100,7 @@ export const A2aTicket = Schema.Struct({
   assigneeName: Schema.String,
   createdByAgentId: Schema.optionalKey(AgentRegistration.fields.id),
   dispatchedByAgentId: Schema.optionalKey(AgentRegistration.fields.id),
+  dispatcherName: Schema.optionalKey(Schema.String),
   providerName: Schema.String,
   repository: Schema.String,
   branch: Schema.String,
@@ -106,6 +115,7 @@ export const A2aTicket = Schema.Struct({
   ),
   failure: Schema.NullOr(A2aTicketFailure),
   acceptance: Schema.optionalKey(A2aTicketReview),
+  reviewHistory: Schema.optionalKey(Schema.Array(A2aReviewEvent)),
   history: Schema.Array(Schema.Struct({ status: A2aTicketStatus, at: Schema.String })),
 });
 export type A2aTicket = typeof A2aTicket.Type;

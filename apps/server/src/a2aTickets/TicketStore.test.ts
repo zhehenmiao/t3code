@@ -150,8 +150,8 @@ it.effect("reserves the agent and files atomically and releases both after deliv
       yield* store.create({ repositoryKey: "demo", ticket });
     }
 
-    yield* store.submit(first.id, at);
-    yield* store.submit(first.id, at);
+    yield* store.submit(first.id, at, { name: "Dispatcher", agentId: null });
+    yield* store.submit(first.id, at, { name: "Other dispatcher", agentId: null });
     assert.strictEqual((yield* Effect.flip(store.submit(overlapping.id, at))).reason, "occupied");
     assert.strictEqual((yield* Effect.flip(store.submit(sameAgent.id, at))).reason, "busy");
     assert.deepStrictEqual(
@@ -161,6 +161,7 @@ it.effect("reserves the agent and files atomically and releases both after deliv
 
     const [active] = yield* store.active();
     assert.isDefined(active);
+    assert.strictEqual(active!.ticket.dispatcherName, "Dispatcher");
     assert.deepStrictEqual(
       active!.ticket.history.map(({ status }) => status),
       ["draft", "submitted"],
@@ -200,13 +201,15 @@ it.effect("resumes a rejected delivery and credits its acceptance once", () =>
     );
     yield* store.update(active!.ticket, review);
     const feedback = { id: ticket.id, deliveryCommit: firstCommit, reason: "Check inventory." };
-    yield* store.rework(feedback, at);
-    yield* store.rework(feedback, at);
+    const event = { kind: "rejected", reviewerName: "Reviewer", at } as const;
+    yield* store.rework(feedback, at, event);
+    yield* store.rework(feedback, at, event);
     const [working] = yield* store.active();
     assert.isDefined(working);
     assert.strictEqual(working!.ticket.threadId, threadId);
     assert.strictEqual(working!.ticket.worktree, review.worktree);
     assert.strictEqual(working!.ticket.delivery, null);
+    assert.deepStrictEqual(working!.ticket.reviewHistory, [event]);
     assert.deepStrictEqual(working!.ticket.acceptance, {
       kind: "rejected",
       reason: feedback.reason,
@@ -234,6 +237,7 @@ it.effect("resumes a rejected delivery and credits its acceptance once", () =>
       concurrency: "unbounded",
     });
     assert.strictEqual((yield* store.get(ticket.id))?.status, "completed");
+    assert.deepStrictEqual((yield* store.get(ticket.id))?.reviewHistory, [event]);
     const [agent] = yield* registry.list();
     assert.strictEqual(agent?.activeTicketId, null);
     assert.strictEqual(agent?.completedCount, 1);

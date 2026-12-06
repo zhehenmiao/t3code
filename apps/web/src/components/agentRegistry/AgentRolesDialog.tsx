@@ -107,7 +107,7 @@ export function AgentRolesDialog({
         if (!open && !busy) close();
       }}
     >
-      <DialogPopup>
+      <DialogPopup data-collaboration-theme="">
         <DialogHeader>
           <DialogTitle>
             <T>Agent roles</T>
